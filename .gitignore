@@ -1,0 +1,7 @@
+usage.log
+*.log
+.env
+*.env
+*.key
+__pycache__/
+*.out
