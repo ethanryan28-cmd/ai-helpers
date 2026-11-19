@@ -51,14 +51,35 @@ def guard(text):
 
 
 # --- http ----------------------------------------------------------------------------------
+class HttpFail(Exception):
+    def __init__(self, status, retry_after=None):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+        self.retry_after = retry_after
+        self.daily = False  # set when the body says the account-wide daily free quota is gone
+
+
 def http(url, key=None, body=None, timeout=120):
     h = {"Content-Type": "application/json", "User-Agent": "ask.py/1.0"}
     if key:
         h["Authorization"] = "Bearer " + key
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, headers=h, method="POST" if data else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        ra = None
+        try:
+            ra = float(e.headers.get("Retry-After", ""))
+        except (TypeError, ValueError):
+            pass
+        hf = HttpFail(e.code, ra)
+        try:
+            hf.daily = "per-day" in e.read().decode("utf-8", "replace")[:500]
+        except Exception:
+            pass
+        raise hf from None
 
 
 def log(role, model, provider, t0, usage, cost, note=""):
@@ -144,7 +165,8 @@ CHECK_SYS = ("You are a strict proofreader and fact-consistency checker for trad
              "Look for: misspelt or wrong product/franchise/set names (e.g. 'One Piece', 'OP-13', 'Pokemon', 'Yu-Gi-Oh'), "
              "typos, contradictions, invented claims, wrong language/edition claims. "
              "Reply with ONLY a JSON object: {\"verdict\": \"PASS\" or \"FAIL\", \"issues\": [\"...\"]}. "
-             "FAIL if there is any issue; each issue must quote the offending text. No markdown, no prose.")
+             "FAIL if there is any issue. Each issue must quote ONLY the offending word or phrase (max 6 words), "
+             "never the whole sentence, e.g. \"On Piece\". No markdown, no prose.")
 
 
 _PUNCT = {0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2014: "-", 0x2018: "'", 0x2019: "'",
@@ -171,20 +193,46 @@ def parse_verdict(text):
     return {"verdict": v, "issues": [str(i) for i in d.get("issues", [])]}
 
 
+def groq_hard_fail(status):
+    sys.stderr.write(f"[ask] groq {status} - do it yourself\n")
+    sys.exit(3)
+
+
+def draft_once(m, task, gkey):
+    """One Groq draft call; retry once on 429/5xx after Retry-After (cap 10s). Other HTTP errors exit 3."""
+    for attempt in (1, 2):
+        try:
+            return chat_openai(GROQ, gkey, m, DRAFT_SYS, task, "groq", "draft")
+        except HttpFail as e:
+            if e.status in (429,) or e.status >= 500:
+                if attempt == 1:
+                    wait = min(e.retry_after if e.retry_after is not None else 2, 10)
+                    sys.stderr.write(f"[ask] groq {e.status}, retrying once in {wait:g}s" + chr(10))
+                    time.sleep(wait)
+                    continue
+            groq_hard_fail(e.status)
+
+
 def do_draft(task, gkey):
-    ids = groq_models(gkey)
+    try:
+        ids = groq_models(gkey)
+    except HttpFail as e:
+        groq_hard_fail(e.status)
+    except Exception as e:
+        sys.stderr.write(f"[ask] groq model list failed: {type(e).__name__}\n")
+        ids = [GROQ_DRAFT] + GROQ_FAST
     order = ([GROQ_DRAFT] if GROQ_DRAFT in ids else []) + [m for m in GROQ_FAST if m in ids and m != GROQ_DRAFT]
     order += [m for m in ids if m not in order]
     last = None
-    for m in order:
+    for m in order[:6]:
         try:
-            return m, chat_openai(GROQ, gkey, m, DRAFT_SYS, task, "groq", "draft")
+            return m, draft_once(m, task, gkey)
         except SystemExit:
             raise
         except Exception as e:
             last = e
             sys.stderr.write(f"[ask] groq {m} failed: {type(e).__name__}\n")
-    sys.stderr.write(f"[ask] HARD FAIL: no Groq model answered ({last})\n")
+    sys.stderr.write(f"[ask] groq no model answered ({type(last).__name__}) - do it yourself\n")
     sys.exit(3)
 
 
@@ -236,7 +284,10 @@ def do_check(task, okey, draft_model, gkey=""):
         except SystemExit:
             raise
         except Exception as e:
-            sys.stderr.write(f"[ask] openrouter {m} failed: {type(e).__name__}\n")
+            sys.stderr.write(f"[ask] openrouter {m} failed: {type(e).__name__} {getattr(e, 'status', '')}".rstrip() + chr(10))
+            if getattr(e, "daily", False):
+                sys.stderr.write("[ask] openrouter daily free quota exhausted" + chr(10))
+                break
             continue
         for attempt in (1, 2):
             try:
@@ -270,12 +321,17 @@ def do_check(task, okey, draft_model, gkey=""):
 
 
 def keys_missing():
-    sys.stderr.write("helper keys missing — do it yourself"+chr(10))
+    sys.stderr.write("helper keys missing - do it yourself"+chr(10))
     sys.exit(3)
 
 
 def main():
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser()
+    ap.error = lambda msg: (sys.stderr.write(f"[ask] bad args: {msg}\n"), sys.exit(4))
     ap.add_argument("--role", choices=["draft", "check"], required=True)
     ap.add_argument("--task", required=True)
     ap.add_argument("--out", required=True)
@@ -305,4 +361,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:
+        sys.stderr.write(f"[ask] unexpected {type(e).__name__} - do it yourself\n")
+        sys.exit(3)
