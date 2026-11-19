@@ -5,7 +5,9 @@
   python ask.py --role check --task draft.txt --out check.json [--draft-model openai/gpt-oss-120b]
 
 draft -> Groq (openai/gpt-oss-120b; fallback: fastest other Groq chat model from /models)
-check -> OpenRouter, ids ending ":free" only (pricing must be 0), different vendor than the
+check -> Groq first (a chat model from a different vendor than the draft model, Qwen preferred).
+         Only if every Groq check model fails (or GROQ_API_KEY is missing) does it fall back to
+         OpenRouter, ids ending ":free" only (pricing must be 0), different vendor than the
          draft model, DeepSeek/Qwen preferred; never openrouter/auto. If no :free model works,
          falls back to local Ollama qwen2.5-coder:7b. Paid models are never called.
 Check output: {"verdict": "PASS|FAIL", "issues": [...]}
@@ -25,6 +27,9 @@ LOCAL_MODEL = "qwen2.5-coder:7b"
 GROQ_DRAFT = "openai/gpt-oss-120b"
 # speed order for Groq fallback (smaller/faster first); must exist in live /models
 GROQ_FAST = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-safeguard-20b", "allam-2-7b"]
+# check role on Groq: preferred order (different vendor than the draft model is enforced separately)
+GROQ_CHECK = ["qwen/qwen3.8-27b", "allam-2-7b"]
+GROQ_CHECK_TRIES = 3
 NOT_CHAT = re.compile(r"whisper|orpheus|guard|tts|embed|vision-preview", re.I)
 PREFER = [re.compile(p, re.I) for p in (r"^deepseek/", r"^qwen/", r"^google/", r"^nvidia/", r"^cohere/")]
 
@@ -183,9 +188,39 @@ def do_draft(task, gkey):
     sys.exit(3)
 
 
-def do_check(task, okey, draft_model):
+def groq_check_models(gkey, exclude_vendor):
+    ids = [m for m in groq_models(gkey) if m.split("/")[0].lower() != exclude_vendor.lower()]
+    return [m for m in GROQ_CHECK if m in ids] + [m for m in ids if m not in GROQ_CHECK]
+
+
+def try_groq_check(user, gkey, vendor):
+    """Return (model, verdict) from the first Groq model that answers with a parseable verdict, else None."""
+    if not gkey:
+        return None
+    try:
+        cands = groq_check_models(gkey, vendor)
+    except Exception as e:
+        sys.stderr.write(f"[ask] groq model list failed: {type(e).__name__}\n")
+        return None
+    for m in cands[:GROQ_CHECK_TRIES]:
+        for attempt in (1, 2):
+            try:
+                raw = chat_openai(GROQ, gkey, m, CHECK_SYS, user, "groq", "check")
+                return m, parse_verdict(raw)
+            except SystemExit:
+                raise
+            except Exception as e:
+                sys.stderr.write(f"[ask] groq {m} check failed (try {attempt}): {type(e).__name__}\n")
+    sys.stderr.write("[ask] no Groq check model worked; falling back to OpenRouter :free\n")
+    return None
+
+
+def do_check(task, okey, draft_model, gkey=""):
     vendor = draft_model.split("/")[0]
     user = "Check this text:\n\n<<<\n" + ascii_punct(task) + "\n>>>"
+    got = try_groq_check(user, gkey, vendor)
+    if got:
+        return got
     cands = []
     try:
         cands = or_free_models(okey, vendor) if okey else []
@@ -260,10 +295,11 @@ def main():
         open(a.out, "w", encoding="utf-8").write(ascii_punct(text) + "\n")
         sys.stderr.write(f"[ask] draft by groq:{model}\n")
     else:
+        gkey = os.environ.get("GROQ_API_KEY", "")
         key = os.environ.get("OPENROUTER_API_KEY", "")
-        if not key:
+        if not gkey and not key:
             keys_missing()
-        model, res = do_check(task, key, a.draft_model)
+        model, res = do_check(task, key, a.draft_model, gkey)
         open(a.out, "w", encoding="utf-8").write(json.dumps(res, indent=2) + "\n")
         sys.stderr.write(f"[ask] check by {model}: {res['verdict']}\n")
 

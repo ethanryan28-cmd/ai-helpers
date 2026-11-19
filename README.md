@@ -1,10 +1,16 @@
 # ai-helpers
 
-`ask.py` - free-model draft/check helper (Groq draft, OpenRouter :free check). Stdlib only.
+`ask.py` - free-model draft/check helper (Groq draft, Groq check with OpenRouter :free fallback). Stdlib only.
 
     python ask.py --role draft --task task.txt --out draft.txt
     python ask.py --role check --task draft.txt --out check.json
 
-Needs env GROQ_API_KEY (draft) and OPENROUTER_API_KEY (check). Never commit keys.
+- draft: Groq (`openai/gpt-oss-120b`, falling back to other Groq chat models).
+- check: Groq first, using a chat model from a different vendor than the draft model (Qwen preferred).
+  Only if every Groq check model fails, or `GROQ_API_KEY` is missing, does it fall back to OpenRouter
+  `:free` models (pricing 0 only). Paid models are never called.
+
+Needs env GROQ_API_KEY (draft and check). OPENROUTER_API_KEY is only used for the check fallback. Never commit keys.
 Exit codes: 0 ok, 2 blocked prompt, 3 hard fail or keys missing ("helper keys missing - do it yourself"), 4 bad args.
+Cost must stay 0; every call is logged to `usage.log`.
 Local Ollama fallback only with ASK_ALLOW_LOCAL=1.
