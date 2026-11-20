@@ -1,0 +1,43 @@
+# ROUTING.md — which AI does what (Ethan, 18–20 Nov 2026)
+
+Goal: free AIs (Groq, OpenRouter :free) do the heavy lifting; Claude directs, checks and applies. This saves Ethan's Claude tokens. Every repo's CLAUDE.md points here. Every Claude Code run (nightly loops, HOKO daily ops, chat sessions) follows it.
+
+## 1. Start of every run — smoke test
+```
+[ -d ~/ai-helpers ] || git clone --depth 1 https://github.com/ethanryan28-cmd/ai-helpers ~/ai-helpers
+echo "Reply with the single word OK" > /tmp/t.txt
+python ~/ai-helpers/ask.py --role draft --task /tmp/t.txt --out /tmp/o.txt; echo "exit $?"
+```
+Put ONE line at the top of the run report:
+- `HELPERS: OK <model> <latency>` or
+- `HELPERS: DOWN exit <n> — <first stderr line>`. If keys are missing, name which of GROQ_API_KEY / OPENROUTER_API_KEY is unset (names only, never values).
+
+If DOWN, do everything yourself and carry on. The digest reports it.
+
+## 2. Default routing (no [helper] tag needed)
+| Work | Who drafts | Who checks | Claude does |
+|---|---|---|---|
+| Docs, READMEs, runbook text, report prose, PROPOSED specs, test-case lists | `ask.py --role draft` | `ask.py --role check` | review + apply |
+| Draft-only repo markdown (profiles, episode scripts, gig copy) | draft | check | fact-check against the repo's facts file |
+| Code items size S: tests, scripts, CI, lint/type fixes | draft (patch or file) | gate + check | apply, run gate, fix |
+| Every PR diff ≤12k chars | — | `ask.py --role check` first | Claude review after; a FAIL is the FIX-retry input |
+| HOKO social captions | draft | check | verify set names/prices against Shopify |
+| HOKO set guides / blog drafts / SEO titles | draft (from Shopify + Urara sheet facts pasted in) | check | verify every fact, save draft |
+| HOKO customer email replies (routine FAQ) | draft (question text only, see §3) | check | apply canon from CLAUDE.md, add names back, save Gmail draft |
+
+Task files: item spec + only the excerpts needed, ≤12k chars.
+
+## 3. Never send to a helper
+- Trade/scoring logic (OmniRotate, carry-bot), payments/Stripe, auth, `db/`, `supabase/`, migrations
+- Client data (clearsky-seo content, Symbasis client material)
+- Customer personal data: names, emails, phones, addresses, order numbers — strip them first
+- `.env`, keys, tokens, passwords, anything with credentials
+- Pricing decisions (helpers may draft copy, never set a price)
+
+These stay Claude-only. ask.py's guard exits 2 on obvious secrets; that is a backstop, not the rule.
+
+## 4. Exit codes
+0 ok · 2 blocked prompt → do it yourself · 3 no free model / keys missing → do it yourself, note `helpers skipped: exit 3` · 4 bad args → fix the call.
+
+## 5. Report it
+Each run report gets: `HELPER CALLS: n · models · cost $X` (X from usage.log; must be 0 — a non-zero cost is a FAIL).
