@@ -43,6 +43,19 @@ BLOCK = [
 ]
 
 
+def getkey(name):
+    """Key from the Windows User env (registry) first, so stale terminals still work; else process env."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            v = winreg.QueryValueEx(k, name)[0]
+            if v:
+                return str(v).strip()
+    except Exception:
+        pass
+    return os.environ.get(name, "").strip()
+
+
 def guard(text):
     for rx, why in BLOCK:
         if rx.search(text):
@@ -344,15 +357,15 @@ def main():
         sys.exit(4)
     guard(task)
     if a.role == "draft":
-        key = os.environ.get("GROQ_API_KEY", "")
+        key = getkey("GROQ_API_KEY")
         if not key:
             keys_missing()
         model, text = do_draft(task, key)
         open(a.out, "w", encoding="utf-8").write(ascii_punct(text) + "\n")
         sys.stderr.write(f"[ask] draft by groq:{model}\n")
     else:
-        gkey = os.environ.get("GROQ_API_KEY", "")
-        key = os.environ.get("OPENROUTER_API_KEY", "")
+        gkey = getkey("GROQ_API_KEY")
+        key = getkey("OPENROUTER_API_KEY")
         if not gkey and not key:
             keys_missing()
         model, res = do_check(task, key, a.draft_model, gkey)
