@@ -62,6 +62,8 @@ def run_ask(role, task_text=None, env_over=None, task_path=None, extra=None):
     env = dict(os.environ)
     for k, v in (env_over or {}).items():
         env[k] = v
+    if env_over:
+        env['ASK_PROCESS_ENV_ONLY'] = '1'
     before = len(log_lines())
     t0 = time.time()
     p = subprocess.run([sys.executable, "-I", ASK, "--role", role, "--task", tpath, "--out", opath] + (extra or []),

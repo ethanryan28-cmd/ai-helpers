@@ -46,6 +46,8 @@ BLOCK = [
 def getkey(name):
     """Key from the Windows User env (registry) first, so stale terminals still work; else process env."""
     try:
+        if os.environ.get("ASK_PROCESS_ENV_ONLY") == "1":
+            raise OSError
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
             v = winreg.QueryValueEx(k, name)[0]
