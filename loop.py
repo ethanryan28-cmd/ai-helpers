@@ -6,7 +6,7 @@
 Each run:
   1 read LEARNINGS.md + QUEUE.md   2 pick the top open [loop] task   3 Aider (builder model from router.py) makes the change
   4 tests + lint, then the checker model reviews the diff   5 only if BOTH pass: commit to claude/loop-* + open a PR
-  (auto-merge only on Ethan's own repos and only for docs/tests-only diffs)   6 append to LEARNINGS.md
+  (auto-merge only on Ethan's own repos, only docs/tests-only diffs that delete at most 2 existing lines)   6 append to LEARNINGS.md
   7 write reports/loop-YYYY-MM-DD.md.   Two failures in a row on one task -> NEEDS-CLAUDE.md, next task.
 
 State (LEARNINGS.md, NEEDS-CLAUDE.md, loop-state.json, reports/) lives on the branch claude/loop-reports, never on the default branch.
@@ -39,6 +39,7 @@ FORBID_PATH = re.compile(
 SECRET_RX = re.compile(r"(gsk_[A-Za-z0-9]{20,}|sk-or-[A-Za-z0-9-]{20,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,}|"
                        r"-----BEGIN [A-Z ]*PRIVATE KEY|(?:api[_-]?key|secret|token|password)\s*[:=]\s*['\"][^'\"\s]{12,})", re.I)
 DOC_EXT = (".md", ".txt", ".rst")
+MAX_REMOVED_AUTOMERGE = 2   # lines a diff may delete and still auto-merge (0-2 covers an EOF newline or a list tail)
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec)/|\.(test|spec)\.[jt]sx?$|(^|/)test_[^/]*\.py$")
 
 BUILDER_RULES = (
@@ -530,11 +531,17 @@ def run(repo, state, wt, a):
     if not pr:
         return fail("PR create failed: " + redact(o)[-200:], tests=after)
     merged = False
-    if (not repo.pr_only) and tests_docs_only and not os.environ.get("LOOP_NO_AUTOMERGE"):
+    # Auto-merge only ADDITIVE docs/tests diffs. A diff that deletes or rewrites existing lines
+    # (e.g. a whole-README rewrite) can silently drop rules a free checker does not know about
+    # (formfinder-landing#20, 21 Nov 2026), so it stays an open PR for Claude/Ethan to read.
+    additive = removed <= MAX_REMOVED_AUTOMERGE
+    if (not repo.pr_only) and tests_docs_only and additive and not os.environ.get("LOOP_NO_AUTOMERGE"):
         c, o = sh(["gh", "pr", "merge", pr, "--squash", "--delete-branch"], cwd=wt, timeout=120)
         merged = c == 0
+    open_note = ("PR open for review" if additive or not tests_docs_only
+                 else f"PR open for review (removes/rewrites {removed} existing lines, not auto-merged)")
     return finish(repo, state, None, "PASS", pick, pr=pr, merged=merged, models=models, tests=after, review="PASS",
-                  note="auto-merged (docs/tests-only, own repo)" if merged else "PR open for review",
+                  note="auto-merged (additive docs/tests-only, own repo)" if merged else open_note,
                   learn=f"worked - {ab['model']} built, {cm} approved; {pr}")
 
 
