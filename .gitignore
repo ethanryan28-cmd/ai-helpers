@@ -5,3 +5,4 @@ usage.log
 *.key
 __pycache__/
 *.out
+selftest-results.json
