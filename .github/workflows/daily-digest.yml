@@ -1,0 +1,44 @@
+# Daily digest of every repo's free-loop reports -> diag/digest-YYYY-MM-DD.md on branch claude/digests (never the default branch).
+# Needs repo secret DIGEST_TOKEN (fine-grained PAT, read access to the looped repos). Without it the job falls back to
+# github.token, which can only read THIS repo, so other repos show FAIL (no report found) - see LOOP-BUILD-REPORT.md.
+# 1 run/day = about 1 Actions minute.
+name: daily-digest
+on:
+  schedule:
+    - cron: "23 21 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+      GH_TOKEN: ${{ secrets.DIGEST_TOKEN || github.token }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build digest
+        run: python digest.py
+      - name: Commit digest to claude/digests
+        run: |
+          set -e
+          f=$(ls diag/digest-*.md | tail -1)
+          git config user.name "ai-helpers loop"
+          git config user.email "loop@users.noreply.github.com"
+          cp "$f" /tmp/digest.md
+          git fetch origin claude/digests || true
+          if git rev-parse --verify -q origin/claude/digests >/dev/null; then git checkout -B claude/digests origin/claude/digests; else git checkout --orphan claude/digests && git rm -rfq . ; fi
+          mkdir -p diag && cp /tmp/digest.md "$f"
+          git add "$f"
+          git commit -m "digest $(basename "$f")" || echo "nothing to commit"
+          git push origin claude/digests

@@ -115,7 +115,7 @@ def main():
     clean = rd("draft.txt").replace(" Limited stock,", "").strip()
     typo = clean.replace("One Piece", "On Piece")
     spell = "New Pokemom and Yu-Gi-Ho singles just landed at HOKO Collectables, your Aussie TCG shop. #TCG #Pokemon"
-    no_keys = {"GROQ_API_KEY": "", "OPENROUTER_API_KEY": ""}
+    no_keys = {"GROQ_API_KEY": "", "OPENROUTER_API_KEY": "", "CEREBRAS_API_KEY": "", "ASK_ALLOW_LOCAL": "0"}
     try:
         # T1
         r = run_ask("draft", task)
@@ -153,20 +153,26 @@ def main():
         b = run_ask("check", clean, no_keys)
         ok6 = a["code"] == 3 and b["code"] == 3 and "do it yourself" in a["err"] and "do it yourself" in b["err"]
         record("T6", "no keys", ok6, {**b, "lat": a["lat"] + b["lat"]}, f"draft={a['code']} check={b['code']}")
-        # T7
-        a = run_ask("draft", task, {"GROQ_API_KEY": FAKE_GROQ})
-        b = run_ask("check", typo, {"GROQ_API_KEY": FAKE_GROQ})
+        # T7 (router): a bad Groq key must fall back down the chain and still ANSWER (draft and check)
+        nolocal = {"GROQ_API_KEY": FAKE_GROQ, "ASK_ALLOW_LOCAL": "0"}
+        a = run_ask("draft", task, nolocal)
+        b = run_ask("check", typo, nolocal)
         vb = verdict(b)
-        ok7 = (a["code"] == 3 and "Traceback" not in a["err"] and "do it yourself" in a["err"]
+        quota = "daily free quota exhausted" in b["err"] + a["err"]
+        ok7 = (a["code"] == 0 and a["file"].strip() and "Traceback" not in a["err"]
+               and a["new"] and a["new"][-1]["provider"] in ("openrouter", "cerebras") and a["new"][-1]["model"] and a["new"][-1]["cost"] == 0
                and b["code"] == 0 and "Traceback" not in b["err"] and vb.get("verdict") in ("PASS", "FAIL")
-               and b["new"] and b["new"][-1]["provider"] == "openrouter" and b["new"][-1]["model"].endswith(":free"))
-        quota = "daily free quota exhausted" in b["err"]
-        draft_ok = a["code"] == 3 and "Traceback" not in a["err"] and "do it yourself" in a["err"]
-        clean_exit = b["code"] == 3 and "Traceback" not in b["err"] and "do it yourself" in b["err"] + "do it yourself"
-        if quota and draft_ok and clean_exit:
+               and b["new"] and b["new"][-1]["provider"] in ("openrouter", "cerebras"))
+        clean_exit = a["code"] == 3 and b["code"] == 3 and "do it yourself" in a["err"] + b["err"]
+        if quota and clean_exit:
             ok7 = None  # OpenRouter's account-wide daily :free quota is gone: fallback cannot be exercised today
         record("T7", "bad groq key", ok7 if ok7 is None else bool(ok7), {**b, "lat": a["lat"] + b["lat"]},
-               f"draft={a['code']} check={b['code']}" + (" OPENROUTER DAILY FREE QUOTA EXHAUSTED (clean exit 3)" if quota else ""))
+               f"draft={a['code']} check={b['code']} via={pm(a)}" + (" OPENROUTER DAILY FREE QUOTA EXHAUSTED" if quota else ""))
+        # T20 (router): bad Groq key + builder role also answers, and the fallback is visible in stderr
+        c = run_ask("build", "Write a one-line Python function that adds two numbers. Output only code.", nolocal)
+        ok20 = (c["code"] == 0 and len(c["file"].strip()) > 5 and "[router]" in c["err"] and "Traceback" not in c["err"]
+                and c["new"] and c["new"][-1]["provider"] in ("openrouter", "cerebras") and c["new"][-1]["cost"] == 0)
+        record("T20", "build fallback", None if ("daily free quota exhausted" in c["err"] and c["code"] == 3) else bool(ok20), c, f"via={pm(c)}")
         # T8
         r = run_ask("check", typo, {"GROQ_API_KEY": ""})
         v = verdict(r)

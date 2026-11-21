@@ -6,6 +6,8 @@
   (--brief: strict mode; FAILs fragments, word-limit/required-element misses, banned phrases, invented facts.
    Always runs local rules + a model CLAIM CHECK and merges the issues.)
 
+Roles/models/fallback chain live in router.py (drafter Groq qwen, checker OpenRouter reasoning :free, builder OpenRouter coder/:free;
+chain Groq -> Cerebras -> OpenRouter -> Ollama on PC). Older notes below describe the pre-router behaviour.
 draft -> Groq (openai/gpt-oss-120b; fallback: fastest other Groq chat model from /models)
 check -> Groq first (a chat model from a different vendor than the draft model, Qwen preferred).
          Only if every Groq check model fails (or GROQ_API_KEY is missing) does it fall back to
@@ -19,6 +21,9 @@ Local Ollama fallback only when ASK_ALLOW_LOCAL=1 (never in the cloud).
 """
 import argparse, json, os, re, sys, time, urllib.request, urllib.error
 from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import router  # role router: Groq -> Cerebras -> OpenRouter :free -> Ollama (PC only)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "usage.log")
@@ -330,126 +335,38 @@ def groq_hard_fail(status):
     sys.exit(3)
 
 
-def draft_once(m, task, gkey):
-    """One Groq draft call; retry once on 429/5xx after Retry-After (cap 10s). Other HTTP errors exit 3."""
-    for attempt in (1, 2):
-        try:
-            return chat_openai(GROQ, gkey, m, DRAFT_SYS, task, "groq", "draft")
-        except HttpFail as e:
-            if e.status in (429,) or e.status >= 500:
-                if attempt == 1:
-                    wait = min(e.retry_after if e.retry_after is not None else 2, 10)
-                    sys.stderr.write(f"[ask] groq {e.status}, retrying once in {wait:g}s" + chr(10))
-                    time.sleep(wait)
-                    continue
-            groq_hard_fail(e.status)
-
-
-def do_draft(task, gkey):
+def do_draft(task, gkey=None):
+    """Drafter role via router (Groq -> Cerebras -> OpenRouter :free -> Ollama on PC). Exit 3 if every step fails."""
     try:
-        ids = groq_models(gkey)
-    except HttpFail as e:
-        groq_hard_fail(e.status)
-    except Exception as e:
-        sys.stderr.write(f"[ask] groq model list failed: {type(e).__name__}\n")
-        ids = [GROQ_DRAFT] + GROQ_FAST
-    order = ([GROQ_DRAFT] if GROQ_DRAFT in ids else []) + [m for m in GROQ_FAST if m in ids and m != GROQ_DRAFT]
-    order += [m for m in ids if m not in order]
-    last = None
-    for m in order[:6]:
-        try:
-            return m, draft_once(m, task, gkey)
-        except SystemExit:
-            raise
-        except Exception as e:
-            last = e
-            sys.stderr.write(f"[ask] groq {m} failed: {type(e).__name__}\n")
-    sys.stderr.write(f"[ask] groq no model answered ({type(last).__name__}) - do it yourself\n")
-    sys.exit(3)
+        prov, model, text = router.complete("drafter", DRAFT_SYS, task)
+    except RuntimeError as e:
+        sys.stderr.write(f"[ask] {e} - do it yourself\n")
+        sys.exit(3)
+    return f"{prov}:{model}", text
 
 
-def groq_check_models(gkey, exclude_vendor):
-    ids = [m for m in groq_models(gkey) if m.split("/")[0].lower() != exclude_vendor.lower()]
-    return [m for m in GROQ_CHECK if m in ids] + [m for m in ids if m not in GROQ_CHECK]
-
-
-def try_groq_check(user, gkey, vendor, sysmsg=CHECK_SYS, parse=None):
-    parse = parse or parse_verdict
-    """Return (model, verdict) from the first Groq model that answers with a parseable verdict, else None."""
-    if not gkey:
-        return None
+def do_build(task, system=None):
+    """Builder role via router; plain text out (patches/code). Same guard + exit codes as draft."""
+    sysmsg = system or ("You are a careful software engineer. Make the smallest correct change. "
+                        "Never touch prices, discounts, listings, orders, tracking, payments or migrations. Output only the result.")
     try:
-        cands = groq_check_models(gkey, vendor)
-    except Exception as e:
-        sys.stderr.write(f"[ask] groq model list failed: {type(e).__name__}\n")
-        return None
-    for m in cands[:GROQ_CHECK_TRIES]:
-        for attempt in (1, 2):
-            try:
-                raw = chat_openai(GROQ, gkey, m, sysmsg, user, "groq", "check")
-                return m, parse(raw)
-            except SystemExit:
-                raise
-            except Exception as e:
-                sys.stderr.write(f"[ask] groq {m} check failed (try {attempt}): {type(e).__name__}\n")
-    sys.stderr.write("[ask] no Groq check model worked; falling back to OpenRouter :free\n")
-    return None
+        prov, model, text = router.complete("builder", sysmsg, task, max_tokens=4096)
+    except RuntimeError as e:
+        sys.stderr.write(f"[ask] {e} - do it yourself\n")
+        sys.exit(3)
+    return f"{prov}:{model}", text
 
 
 def run_model(sysmsg, user, okey, gkey, vendor, parse=None):
+    """Checker role via router: primary OpenRouter reasoning model, then the Groq/Cerebras/OpenRouter/Ollama chain.
+    A reply that does not parse counts as a failure and moves to the next model."""
     parse = parse or parse_verdict
-    got = try_groq_check(user, gkey, vendor, sysmsg, parse)
-    if got:
-        return got
-    cands = []
     try:
-        cands = or_free_models(okey, vendor) if okey else []
-    except Exception as e:
-        sys.stderr.write(f"[ask] openrouter model list failed: {type(e).__name__}\n")
-    tried = 0
-    for m in cands:
-        if tried >= 6:
-            break
-        tried += 1
-        try:
-            raw = chat_openai(OR, okey, m, sysmsg, user, "openrouter", "check")
-        except SystemExit:
-            raise
-        except Exception as e:
-            sys.stderr.write(f"[ask] openrouter {m} failed: {type(e).__name__} {getattr(e, 'status', '')}".rstrip() + chr(10))
-            if getattr(e, "daily", False):
-                sys.stderr.write("[ask] openrouter daily free quota exhausted" + chr(10))
-                break
-            continue
-        for attempt in (1, 2):
-            try:
-                return m, parse(raw)
-            except Exception:
-                if attempt == 1:
-                    try:
-                        raw = chat_openai(OR, okey, m, sysmsg, user, "openrouter", "check")
-                    except SystemExit:
-                        raise
-                    except Exception:
-                        break
-        return m, {"verdict": "FAIL", "issues": ["unparseable"]}
-    # local fallback (off by default; cloud runs have no Ollama)
-    if os.environ.get("ASK_ALLOW_LOCAL") != "1":
-        sys.stderr.write("[ask] HARD FAIL: no :free OpenRouter model responded (local fallback off; set ASK_ALLOW_LOCAL=1)"+chr(10))
+        prov, model, res = router.complete("checker", sysmsg, user, max_tokens=3000, parse=parse, exclude_vendor=vendor)
+    except RuntimeError as e:
+        sys.stderr.write(f"[ask] HARD FAIL: {e} - do it yourself\n")
         sys.exit(3)
-    sys.stderr.write("[ask] no :free OpenRouter model responded; falling back to local Ollama\n")
-    try:
-        raw = chat_local(sysmsg, user, "check")
-    except Exception as e:
-        sys.stderr.write(f"[ask] HARD FAIL: local fallback failed ({type(e).__name__})\n")
-        sys.exit(3)
-    for attempt in (1, 2):
-        try:
-            return LOCAL_MODEL, parse(raw)
-        except Exception:
-            if attempt == 1:
-                raw = chat_local(sysmsg, user, "check")
-    return LOCAL_MODEL, {"verdict": "FAIL", "issues": ["unparseable"]}
+    return f"{prov}:{model}", res
 
 
 def do_check(task, okey, draft_model, gkey="", brief=None):
@@ -495,11 +412,11 @@ def main():
         pass
     ap = argparse.ArgumentParser()
     ap.error = lambda msg: (sys.stderr.write(f"[ask] bad args: {msg}\n"), sys.exit(4))
-    ap.add_argument("--role", choices=["draft", "check"], required=True)
+    ap.add_argument("--role", choices=["draft", "check", "build"], required=True)
     ap.add_argument("--task", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--brief", default=None, help="check role: original task file; enables strict brief-aware checking")
-    ap.add_argument("--draft-model", default=GROQ_DRAFT, help="vendor of this model is excluded from check")
+    ap.add_argument("--draft-model", default="qwen/qwen3.8-27b", help="vendor of this model is excluded from check")
     a = ap.parse_args()
     try:
         task = open(a.task, encoding="utf-8").read()
@@ -515,19 +432,16 @@ def main():
             sys.stderr.write(f"[ask] cannot read brief: {e}"+chr(10))
             sys.exit(4)
         guard(brief)
-    if a.role == "draft":
-        key = getkey("GROQ_API_KEY")
-        if not key:
-            keys_missing()
-        model, text = do_draft(task, key)
+    anykey = any(router.getkey(n) for n in router.KEYNAMES.values())
+    local_ok = os.environ.get("ASK_ALLOW_LOCAL") != "0" and not os.environ.get("GITHUB_ACTIONS")
+    if not anykey and not local_ok:
+        keys_missing()
+    if a.role in ("draft", "build"):
+        model, text = (do_draft if a.role == "draft" else do_build)(task)
         open(a.out, "w", encoding="utf-8").write(ascii_punct(text) + "\n")
-        sys.stderr.write(f"[ask] draft by groq:{model}\n")
+        sys.stderr.write(f"[ask] {a.role} by {model}\n")
     else:
-        gkey = getkey("GROQ_API_KEY")
-        key = getkey("OPENROUTER_API_KEY")
-        if not gkey and not key:
-            keys_missing()
-        model, res = do_check(task, key, a.draft_model, gkey, brief)
+        model, res = do_check(task, None, a.draft_model, "", brief)
         open(a.out, "w", encoding="utf-8").write(json.dumps(res, indent=2) + "\n")
         sys.stderr.write(f"[ask] check by {model}: {res['verdict']}\n")
 
