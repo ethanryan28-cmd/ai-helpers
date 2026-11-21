@@ -16,3 +16,10 @@ Cost must stay 0; every call is logged to `usage.log`.
 Local Ollama fallback only with ASK_ALLOW_LOCAL=1.
 
 Which work goes to helpers by default: see ROUTING.md (every repo CLAUDE.md points there).
+
+## Free-model loop (21 Nov 2026)
+- `router.py`: roles builder / drafter / checker, live model-list check with logged swaps (`diag/model-swaps.log`), chain Groq -> Cerebras (if keyed) -> OpenRouter :free -> Ollama (PC only). `ask.py` uses it (`--role draft|check|build`).
+- `loop.py --repo <path>`: one loop run (QUEUE.md `[loop]` task -> Aider in a sandbox -> tests + checker -> PR). State and reports live on branch `claude/loop-reports` in each repo.
+- `rollout.py`: adds `.github/workflows/free-loop.yml` + vendored `tools/ai-loop/` to a repo via PR.
+- `digest.py` + `.github/workflows/daily-digest.yml`: daily digest to `diag/digest-YYYY-MM-DD.md` (branch `claude/digests`).
+See `LOOP-BUILD-REPORT.md`.
