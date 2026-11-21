@@ -9,7 +9,7 @@ HELPERS: calls 45 (Groq 20, OpenRouter :free 25) · cost $0 · I wrote this repo
 | Step | Result | Evidence |
 |---|---|---|
 | 0 Inventory | PASS | table below; every project has a remote or is flagged |
-| 1 Router | PASS | selftest 19 PASS / 1 NOT CHECKED (T12, `claude -p`); T7 + T20 force a bad Groq key and still get an answer |
+| 1 Router | PASS on the first full run, not reproducible later the same day | first run: 19 PASS / 1 NOT CHECKED (T12); T7 + T20 force a bad Groq key and got an answer via OpenRouter. Rerun later (OpenRouter free quota exhausted, every model 429): 15 PASS, 1 FAIL (T15), 4 NOT CHECKED (T7, T8, T12, T20). See the Step 1 note |
 | 2 Loop runner | PASS | dry run on omnirotate-research made PR #12 and a report |
 | 3 GitHub Actions | PASS (5 of 5 repos) | run URLs below, each checked with `gh run view` (every step green, report file on `claude/loop-reports`) |
 | 4 Daily digest | PASS locally, partial in Actions | local run lists all 6 repos; the Actions run is green but shows NOT CHECKED for every repo until `DIGEST_TOKEN` is set |
@@ -38,6 +38,8 @@ Model swaps (IDs checked against the live provider lists):
 - Checker `deepseek/deepseek-r1-0528:free`: gone (only the paid version is listed) → `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`
 
 Swaps are appended to `diag/model-swaps.log`. Selftest T7 changed on purpose: with a bad Groq key, draft now falls back and answers instead of exiting 3. T6 (no keys at all) still exits 3 with local fallback off.
+
+**Step 1 note (added after a later rerun).** The bad-Groq-key fallback only works while OpenRouter's free quota has room (or a Cerebras key is set, or local Ollama is allowed). When OpenRouter returned 429 on every model, a bad Groq key made `ask.py` exit 3 cleanly ("do it yourself"), as designed, but with no answer. The selftest now marks T7/T8/T20 NOT CHECKED in that case instead of failing, and T8 no longer drifts to local Ollama. T15 (a good caption) failed on that rerun: the checker was the weaker Groq `gpt-oss-120b` stepping in for the 429'd OpenRouter model and invented an "unsupported claim". Earlier, T3/T18 had the same kind of false positive. Treat checker verdicts from fallback models as noisier; the Cerebras key (Hands-only 3) adds headroom.
 
 ### Step 2: loop runner
 
@@ -82,7 +84,7 @@ Workflow `free-loop.yml` added by PR, merged, secrets set, dispatched:
 - The Cerebras path (no key) and the Ollama fallback inside `loop.py`.
 - symbasis-site local-only path: no run.
 - Real Actions minutes (billing scope missing).
-- Selftest was re-run in the background after my last edits and I did not wait for it; the results above are from the complete run before them. T12 (`claude -p`) was not run.
+- T12 (`claude -p` wiring) was not run. T7/T8/T20 could not be re-confirmed on the later rerun (OpenRouter quota); they passed on the first run.
 - `E:\claudecode\FormFinder`: could not be inventoried (no E: drive). Carl's PR-only rule is coded but untested.
 
 ## Hands-only items for Ethan
