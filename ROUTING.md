@@ -1,33 +1,28 @@
-# ROUTING.md — which AI does what (Ethan, 18–20 Nov 2026)
+# ROUTING.md - which AI does what (updated 21 Nov 2026)
 
-Goal: free AIs (Groq, OpenRouter :free) do the heavy lifting; Claude directs, checks and applies. This saves Ethan's Claude tokens. Every repo's CLAUDE.md points here. Every Claude Code run (nightly loops, HOKO daily ops, chat sessions) follows it.
+Free models do the bulk work; Claude directs, checks and applies. Every repo's CLAUDE.md points here.
 
-## 1. Start of every run — smoke test
-```
-[ -d ~/ai-helpers ] || git clone --depth 1 https://github.com/ethanryan28-cmd/ai-helpers ~/ai-helpers
-echo "Reply with the single word OK" > /tmp/t.txt
-python ~/ai-helpers/ask.py --role draft --task /tmp/t.txt --out /tmp/o.txt; echo "exit $?"
-```
-Put ONE line at the top of the run report:
-- `HELPERS: OK <model> <latency>` or
-- `HELPERS: DOWN exit <n> — <first stderr line>`. If keys are missing, name which of GROQ_API_KEY / OPENROUTER_API_KEY is unset (names only, never values).
+## Default routing
+| Work | Goes to | Fallback |
+|---|---|---|
+| Captions, rewording, summaries | gemma3:4b (local Ollama) | Groq gpt-oss-20b |
+| Code drafts and bulk edits | Groq (gpt-oss-120b / qwen) | qwen2.5-coder:7b (local) |
+| Reasoning drafts | deepseek-r1:8b (local) | Groq gpt-oss-120b |
+| Checking routine output | Claude Sonnet | - |
+| Big or risky calls (money, security, architecture) | Claude Opus / Fable only | - |
 
-If DOWN, do everything yourself and carry on. The digest reports it.
+Measured 21 Nov 2026 on this PC (CPU only): gemma3:4b 2.7 tok/s, qwen2.5-coder:7b 1.4, deepseek-r1:8b 1.4, with 18-65 s cold load. Local is a fallback and for private text, not for speed. Groq answers in about 1-4 s, so use it first for anything non-private.
+OpenRouter :free has a daily cap (free-models-per-day); do not depend on it.
 
-## 2. Default routing (no [helper] tag needed)
-| Work | Who drafts | Who checks | Claude does |
-|---|---|---|---|
-| Docs, READMEs, runbook text, report prose, PROPOSED specs, test-case lists | `ask.py --role draft` | `ask.py --role check` | review + apply |
-| Draft-only repo markdown (profiles, episode scripts, gig copy) | draft | check | fact-check against the repo's facts file |
-| Code items size S: tests, scripts, CI, lint/type fixes | draft (patch or file) | gate + check | apply, run gate, fix |
-| Every PR diff ≤12k chars | — | `ask.py --role check` first | Claude review after; a FAIL is the FIX-retry input |
-| HOKO social captions | draft | check | verify set names/prices against Shopify |
-| HOKO set guides / blog drafts / SEO titles | draft (from Shopify + Urara sheet facts pasted in) | check | verify every fact, save draft |
-| HOKO customer email replies (routine FAQ) | draft (question text only, see §3) | check | apply canon from CLAUDE.md, add names back, save Gmail draft |
+## Start of run: smoke test
+`python ~/ai-helpers/ask.py --role draft --task t.txt --out o.txt` with a one-word task. Put ONE line at the top of the report: `HELPERS: OK <model> <latency>` or `HELPERS: DOWN exit <n>` (name missing keys, never values). If DOWN, carry on yourself.
 
-Task files: item spec + only the excerpts needed, ≤12k chars.
+## Exit codes
+0 ok - 2 blocked prompt, do it yourself - 3 no free model or keys missing, do it yourself - 4 bad args.
 
-## 3. Never send to a helper
+## Report it
+Each run report: `HELPER CALLS: n - models - cost $X`. X must be 0.
+## Never send to a helper
 - Trade/scoring logic (OmniRotate, carry-bot), payments/Stripe, auth, `db/`, `supabase/`, migrations
 - Client data (clearsky-seo content, Symbasis client material)
 - Customer personal data: names, emails, phones, addresses, order numbers — strip them first
@@ -36,8 +31,8 @@ Task files: item spec + only the excerpts needed, ≤12k chars.
 
 These stay Claude-only. ask.py's guard exits 2 on obvious secrets; that is a backstop, not the rule.
 
-## 4. Exit codes
+## Exit codes (detail)
 0 ok · 2 blocked prompt → do it yourself · 3 no free model / keys missing → do it yourself, note `helpers skipped: exit 3` · 4 bad args → fix the call.
 
-## 5. Report it
+## Reporting (detail)
 Each run report gets: `HELPER CALLS: n · models · cost $X` (X from usage.log; must be 0 — a non-zero cost is a FAIL).
