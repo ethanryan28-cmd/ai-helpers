@@ -128,6 +128,14 @@ def usage_log(role, provider, model, t0, u, cost, nt=""):
 
 
 _LIVE = {}
+_DEAD = set()  # providers that answered 402 (no paid credits) - skipped for the rest of the process; never pay
+
+
+def _mark_dead(prov, e):
+    if isinstance(e, HttpFail) and e.status == 402 and prov not in _DEAD:
+        _DEAD.add(prov)
+        swap_log(f"{prov} returned 402 (needs paid credits) - skipped for this run")
+        note(f"{prov} needs paid credits (402) - skipping it")
 
 
 def live_models(provider, key):
@@ -246,6 +254,8 @@ def complete(role, system, user, max_tokens=2048, timeout=90, exclude_vendor=Non
     cands = candidates(role, exclude_vendor)
     tried = 0
     for prov, model in cands:
+        if prov in _DEAD:
+            continue
         if tried >= max_models:
             break
         tried += 1
@@ -257,6 +267,7 @@ def complete(role, system, user, max_tokens=2048, timeout=90, exclude_vendor=Non
         except HttpFail as e:
             last = e
             note(f"{prov}/{model} failed: HTTP {e.status}")
+            _mark_dead(prov, e)
             if e.status == 429 and e.retry_after and e.retry_after <= 3:
                 time.sleep(e.retry_after)
         except Exception as e:
@@ -268,12 +279,15 @@ def complete(role, system, user, max_tokens=2048, timeout=90, exclude_vendor=Non
 def aider_model(role="builder"):
     """Pick the first candidate that answers a 1-token ping; return (litellm_model, env_additions, provider, model)."""
     for prov, model in candidates(role):
+        if prov in _DEAD:
+            continue
         try:
             _chat(prov, model, "Reply OK.", "OK", 400, role + "-ping", 60)
         except SystemExit:
             raise
         except Exception as e:
-            note(f"aider ping {prov}/{model} failed: {type(e).__name__}")
+            note(f"aider ping {prov}/{model} failed: {type(e).__name__} {getattr(e, 'status', '')}")
+            _mark_dead(prov, e)
             continue
         if prov == "ollama":
             return "ollama_chat/" + model, {"OLLAMA_API_BASE": OLLAMA}, prov, model
