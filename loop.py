@@ -75,7 +75,7 @@ def git(args, cwd, **kw):
 
 def redact(t):
     t = SECRET_RX.sub("[REDACTED]", t or "")
-    for k in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "CEREBRAS_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+    for k in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "CEREBRAS_API_KEY", "OLLAMA_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
         v = os.environ.get(k)
         if v and len(v) > 8:
             t = t.replace(v, "[REDACTED]")

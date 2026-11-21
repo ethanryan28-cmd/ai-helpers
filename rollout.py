@@ -33,6 +33,7 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+      OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
       GH_TOKEN: ${{ github.token }}
       PYTHONIOENCODING: utf-8
     steps:
@@ -94,7 +95,7 @@ def main():
         sh(["git", "-c", "user.name=Claude Code", "-c", "user.email=noreply@anthropic.com", "commit", "-q", "-m", msg], wt)
         sh(["git", "push", "-q", "-f", "origin", branch], wt)
         body = ("Adds `.github/workflows/free-loop.yml` (cron every 12h + manual dispatch) and the vendored helper in `tools/ai-loop/`.\n\n"
-                "- Free models only (Groq, Cerebras if keyed, OpenRouter :free); cost $0.\n- PR-only: never pushes the default branch; reports on `claude/loop-reports`.\n"
+                "- Free models only (Groq, Ollama Cloud and Cerebras if keyed, OpenRouter :free); cost $0.\n- PR-only: never pushes the default branch; reports on `claude/loop-reports`.\n"
                 "- Hard limits in code: no prices, discounts, listings, orders, payments, migrations, socials or email.\n\n"
                 "🤖 Generated with [Claude Code](https://claude.com/claude-code)")
         out = sh(["gh", "pr", "create", "--base", default, "--head", branch, "--title", "Add free-model loop workflow", "--body", body], wt, check=False)
