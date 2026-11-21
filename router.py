@@ -23,9 +23,10 @@ DIAG = os.path.join(HERE, "diag")
 LOG = os.path.join(HERE, "usage.log")
 SWAPLOG = os.path.join(DIAG, "model-swaps.log")
 URLS = {"groq": "https://api.groq.com/openai/v1", "cerebras": "https://api.cerebras.ai/v1",
-        "openrouter": "https://openrouter.ai/api/v1", "ollamacloud": "https://ollama.com/v1"}
+        "openrouter": "https://openrouter.ai/api/v1", "ollamacloud": "https://ollama.com/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai"}
 KEYNAMES = {"groq": "GROQ_API_KEY", "cerebras": "CEREBRAS_API_KEY", "openrouter": "OPENROUTER_API_KEY",
-            "ollamacloud": "OLLAMA_API_KEY"}
+            "ollamacloud": "OLLAMA_API_KEY", "gemini": "GEMINI_API_KEY"}
 OLLAMA_CLOUD_TAGS = "https://ollama.com/api/tags"  # live catalog; direct cloud ids need no pull
 OLLAMA = "http://localhost:11434"
 NOT_CHAT = re.compile(r"whisper|orpheus|guard|tts|embed|vision-preview|safeguard|allam", re.I)
@@ -34,26 +35,29 @@ NOT_CHAT = re.compile(r"whisper|orpheus|guard|tts|embed|vision-preview|safeguard
 # 21 Nov 2026: Ethan wants Qwen doing most of the work -> Qwen Coder on Ollama Cloud builds, DeepSeek checks.
 # If OLLAMA_API_KEY is not set, candidates() skips ollamacloud and the old chain (OpenRouter/Groq) carries on as before.
 WANTED = {
-    "builder": ("ollamacloud", "qwen3-coder:480b"),
+    "builder": ("gemini", "gemini-flash"),  # 21 Nov: Ollama Cloud is paid now; Gemini free tier builds, Groq etc. fall back
     "drafter": ("groq", "qwen/qwen3-32b"),
     "checker": ("ollamacloud", "deepseek-v3.1:671b"),
 }
 # Substitution preference (regexes, in order) when the wanted id is no longer live.
 SUBS = {
-    "builder": {"ollamacloud": [r"qwen3-coder", r"qwen.*coder|coder", r"qwen", r"gpt-oss:120b"],
+    "builder": {"gemini": [r"gemini-[\d.]+-flash(?!-lite)", r"flash"],
+                "ollamacloud": [r"qwen3-coder", r"qwen.*coder|coder", r"qwen", r"gpt-oss:120b"],
                 "openrouter": [r"coder|code", r"nemotron-3-ultra", r"nemotron", r"gemma-4-31b", r"gemma"],
                 "groq": [r"gpt-oss-120b", r"qwen"], "cerebras": [r"gpt-oss-120b", r"qwen", r"llama"]},
-    "drafter": {"ollamacloud": [r"qwen3(?!-coder)", r"gpt-oss:120b", r"gpt-oss"],
+    "drafter": {"gemini": [r"flash-lite", r"flash"],
+                "ollamacloud": [r"qwen3(?!-coder)", r"gpt-oss:120b", r"gpt-oss"],
                 "groq": [r"qwen", r"gpt-oss-120b", r"gpt-oss-20b"], "cerebras": [r"qwen", r"gpt-oss-120b", r"llama"],
                 "openrouter": [r"gemma-4-31b", r"nemotron-3-ultra", r"gemma", r"nemotron"]},
-    "checker": {"ollamacloud": [r"deepseek", r"kimi", r"gpt-oss:120b"],
+    "checker": {"gemini": [r"gemini-[\d.]+-flash(?!-lite)", r"flash"],
+                "ollamacloud": [r"deepseek", r"kimi", r"gpt-oss:120b"],
                 "openrouter": [r"deepseek", r"reasoning", r"nemotron-3-ultra", r"nemotron", r"gemma-4-31b"],
                 "groq": [r"qwen", r"gpt-oss-120b", r"gpt-oss-20b"], "cerebras": [r"qwen", r"gpt-oss-120b", r"llama"]},
 }
 OLLAMA_MODELS = {"builder": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
                  "drafter": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
                  "checker": ["huihui_ai/deepseek-r1-abliterated:8b", "qwen2.5-coder:7b"]}
-CHAIN = ["groq", "ollamacloud", "cerebras", "openrouter", "ollama"]
+CHAIN = ["groq", "gemini", "cerebras", "openrouter", "ollamacloud", "ollama"]
 
 
 class HttpFail(Exception):
@@ -153,7 +157,7 @@ def live_models(provider, key):
         return []
     out = []
     for m in data:
-        mid = m["id"]
+        mid = m["id"].removeprefix("models/")
         if NOT_CHAT.search(mid):
             continue
         if provider == "openrouter":
@@ -195,7 +199,7 @@ def candidates(role, exclude_vendor=None):
             continue
         key = getkey(KEYNAMES[prov])
         if not key:
-            if prov in ("cerebras", "ollamacloud"):
+            if prov in ("cerebras", "ollamacloud", "gemini"):
                 swap_log(f"role={role} {prov} SKIPPED: {KEYNAMES[prov]} not set")
                 note(f"{prov} skipped: {KEYNAMES[prov]} not set")
             continue
@@ -292,7 +296,7 @@ def aider_model(role="builder"):
         if prov == "ollama":
             return "ollama_chat/" + model, {"OLLAMA_API_BASE": OLLAMA}, prov, model
         key = getkey(KEYNAMES[prov])
-        if prov == "ollamacloud":  # OpenAI-compatible endpoint at ollama.com/v1
+        if prov in ("ollamacloud", "gemini"):  # OpenAI-compatible endpoints
             return "openai/" + model, {"OPENAI_API_KEY": key, "OPENAI_API_BASE": URLS[prov]}, prov, model
         env = {KEYNAMES[prov]: key}
         pref = {"groq": "groq/", "cerebras": "cerebras/", "openrouter": "openrouter/"}[prov]
