@@ -249,6 +249,12 @@ def prepare(wt):
                   cwd=wt, timeout=900, env={"CI": "1"})
         if c != 0:
             return f"npm install failed: {o[-300:]}"
+        # installing must never show up as a change: put the lockfile back the way the repo has it
+        lp = os.path.join(wt, "package-lock.json")
+        if lock:
+            git(["checkout", "--", "package-lock.json"], wt)
+        elif os.path.exists(lp):
+            os.remove(lp)
     return None
 
 
