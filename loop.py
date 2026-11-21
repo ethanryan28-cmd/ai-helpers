@@ -504,6 +504,9 @@ def run(repo, state, wt, a):
     git(["add", "-A"], wt)
     git(ident + ["commit", "-q", "-m", f"loop: {pick['title'][:70]}\n\nBuilt by {ab['model']}, reviewed by {cm}. Tests/lint: {md_tests(after)}."], wt, check=True)
     st[pick["id"]] = {"fails": 0, "done": branch}
+    nc = state.files.get("NEEDS-CLAUDE.md")
+    if nc:  # task is done now: drop its stale escalation line
+        state.files["NEEDS-CLAUDE.md"] = "\n".join(x for x in nc.splitlines() if pick["title"][:60] not in x) + "\n"
     if repo.local_only or NO_PUSH:
         return finish(repo, state, None, "PASS-LOCAL", pick, models=models, tests=after, review="PASS",
                       note=f"committed locally on {branch} (no push: {'shared repo' if repo.local_only else '--no-push'}); worktree discarded, branch kept",

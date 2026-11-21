@@ -6,7 +6,7 @@ model verifies that summary against the data; if the checker says FAIL (or model
 Reads each repo's branch claude/loop-reports via `gh api` (set GH_TOKEN to a token that can read the repos).
 Local-only repos (symbasis-site) are read from the local git branch when run on the PC, else marked NOT CHECKED.
 """
-import base64, json, os, subprocess, sys
+import base64, json, os, re, subprocess, sys
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,7 +48,7 @@ def prs(repo, since):
         rows = json.loads(o)
     except Exception:
         return None
-    return [r for r in rows if r["headRefName"].startswith("claude/loop-") and r["headRefName"] != BRANCH and r["createdAt"] >= since]
+    return [r for r in rows if re.match(r"claude/loop-\d{8}-", r["headRefName"]) and r["createdAt"] >= since]
 
 
 def collect(day):
@@ -70,6 +70,8 @@ def status_of(d):
     if d["kind"] == "local-only" and not d["latest"]:
         return "NOT CHECKED (local-only repo, nothing readable from here)"
     if not d["latest"]:
+        if os.environ.get("GITHUB_ACTIONS") and os.environ.get("DIGEST_TOKEN_SET") != "true":
+            return "NOT CHECKED (DIGEST_TOKEN secret not set; Actions token cannot read this repo)"
         return "FAIL (no report found on claude/loop-reports)"
     st = d["latest"]["status"]
     return "PASS" if st in ("PASS", "PASS-LOCAL", "NO-TASK") else "FAIL"
@@ -98,12 +100,12 @@ def facts(data):
 
 def summarise(data):
     f = facts(data)
-    plain = (f"{sum(1 for x in f if x['status'] == 'PASS')} of {len(f)} repos PASS; "
+    plain = (f"{sum(1 for x in f if x['status'] == 'PASS')} of {len(f)} repos PASS, {sum(1 for x in f if x['status'].startswith('FAIL'))} FAIL, {sum(1 for x in f if x['status'].startswith('NOT CHECKED'))} NOT CHECKED; "
              f"{sum(x['prs_opened'] for x in f)} PRs opened and {sum(x['prs_merged'] for x in f)} merged in the last 24 hours; "
              f"{sum(x['needs_claude'] for x in f)} NEEDS-CLAUDE item(s).")
     try:
         prov, model, text = router.complete("drafter", "You write a 3-sentence status summary from JSON facts. Use only the numbers given. "
-                                            "No invented facts, no advice.", json.dumps(f), max_tokens=500)
+                                            "Count PASS / FAIL / NOT CHECKED repos exactly from the status field. No invented facts, no advice.", json.dumps(f), max_tokens=500)
     except RuntimeError:
         return plain, "plain summary (drafter unavailable; NOT CHECKED by a model)"
 
@@ -129,7 +131,7 @@ def main():
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     data = collect(day)
     summary, how = summarise(data)
-    lines = [f"# Loop digest {day}", "", summary, "", f"_Summary: {how}_", "", table(data), ""]
+    lines = [f"# Loop digest {day}", "", summary, "", f"_Summary: {how}. The table below is the source of truth._", "", table(data), ""]
     lines.append("## PRs opened by the loop (24h)")
     any_pr = False
     for d in data:
