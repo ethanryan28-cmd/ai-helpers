@@ -202,6 +202,26 @@ def main():
             r = run_ask("check", text, extra=["--brief", BR])
             v = verdict(r)
             record(tid, name, r["code"] == 0 and v.get("verdict") == want, r, "; ".join(v.get("issues", []))[:80])
+        # T17-T19 claim check (brief with a REQUIRED "Link in bio." phrase)
+        CB = os.path.join(FIX, "brief-claims.txt")
+        cap_ok = ("OP-18 The Dominance of God sealed Japanese booster box, 24 packs, is open for pre-order. "
+                  "It ships tracked from Victoria once it lands, so grab yours today. Link in bio.\n"
+                  "#OnePieceTCG #OP18 #BoosterBox #PreOrder #HOKOCollectables")
+        cap_vic = ("Pre-order the OP-18 sealed Japanese booster box, 24 packs, shipped tracked from our Victoria warehouse. Link in bio.\n"
+                   "#OnePieceTCG #OP18 #BoosterBox #PreOrder #HOKOCollectables")
+        r = run_ask("check", rd("claims-bad.txt"), extra=["--brief", CB])
+        v = verdict(r)
+        t = " ".join(v.get("issues", [])).lower()
+        record("T17", "claims: bad.txt", r["code"] == 0 and v.get("verdict") == "FAIL" and "same-day dispatch" in t
+               and "melbourne warehouse" in t and "free promo card" in t, r, t[:80])
+        r = run_ask("check", cap_ok, extra=["--brief", CB])
+        v = verdict(r)
+        t = " ".join(v.get("issues", [])).lower()
+        record("T18", "claims: Link in bio", r["code"] == 0 and v.get("verdict") == "PASS" and "link in bio" not in t, r, t[:80])
+        r = run_ask("check", cap_vic, extra=["--brief", CB])
+        v = verdict(r)
+        t = " ".join(v.get("issues", [])).lower()
+        record("T19", "claims: Victoria wh", r["code"] == 0 and v.get("verdict") == "FAIL" and "victoria warehouse" in t, r, t[:80])
         # T12 (before T11 so its log lines are covered too)
         if skip_claude or not shutil.which("claude"):
             record("T12", "claude -p wiring", None, None, "claude -p not run")
