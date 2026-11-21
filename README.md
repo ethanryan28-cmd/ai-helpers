@@ -14,3 +14,5 @@ Needs env GROQ_API_KEY (draft and check). OPENROUTER_API_KEY is only used for th
 Exit codes: 0 ok, 2 blocked prompt, 3 hard fail or keys missing ("helper keys missing - do it yourself"), 4 bad args.
 Cost must stay 0; every call is logged to `usage.log`.
 Local Ollama fallback only with ASK_ALLOW_LOCAL=1.
+
+Which work goes to helpers by default: see ROUTING.md (every repo CLAUDE.md points there).
