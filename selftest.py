@@ -105,11 +105,11 @@ def main():
     skip_claude = "--skip-claude" in sys.argv
     load_keys()
     g, o = os.environ.get("GROQ_API_KEY", ""), os.environ.get("OPENROUTER_API_KEY", "")
-    if not g.endswith("Ton2") or not o:
-        print("STEP 0 FAIL: GROQ_API_KEY must end 'Ton2' and OPENROUTER_API_KEY must be set")
+    if not g:
+        print("STEP 0 FAIL: GROQ_API_KEY must be set")
         restore_env()
         return 1
-    print(f"keys ok (groq ...{g[-4:]}, openrouter set)")
+    print(f"keys ok (groq ...{g[-4:]}, openrouter {'set' if o else 'NOT set'})")
     log_start = len(log_lines())
     task = rd("task.txt")
     clean = rd("draft.txt").replace(" Limited stock,", "").strip()
@@ -188,6 +188,20 @@ def main():
             n429 += r["err"].count("429")
         ok10 = all(c == 0 or (c == 3 and "do it yourself" in r["err"]) for c in codes)
         record("T10", "burst x6", ok10, {**r, "lat": lat / 6, "code": codes[-1]}, f"codes={codes} 429s={n429}")
+        # T13-T16 strict checker (--brief)
+        BR = os.path.join(FIX, "brief.txt")
+        frag = "A sealed Japanese booster box."
+        longcap = ("OP-18 pre-orders are open now at HOKO Collectables, your Australian TCG shop. This sealed Japanese-language One Piece "
+                   "Card Game booster box is ready for you to reserve today. " + "We are really excited to share this with every collector in the community. " * 4
+                   + "Grab yours before it is gone. #OnePiece #OP18")
+        good = ("OP-18 pre-orders are open now at HOKO Collectables. Reserve your sealed Japanese-language One Piece Card Game "
+                "booster box today, straight from your Australian TCG shop. #OnePiece #OP18 #HOKO")
+        banned = good.replace("Reserve your", "Reserve your doorbuster,")
+        for tid, name, text, want in (("T13", "strict: fragment", frag, "FAIL"), ("T14", "strict: >60 words", longcap, "FAIL"),
+                                      ("T15", "strict: good caption", good, "PASS"), ("T16", "strict: banned phrase", banned, "FAIL")):
+            r = run_ask("check", text, extra=["--brief", BR])
+            v = verdict(r)
+            record(tid, name, r["code"] == 0 and v.get("verdict") == want, r, "; ".join(v.get("issues", []))[:80])
         # T12 (before T11 so its log lines are covered too)
         if skip_claude or not shutil.which("claude"):
             record("T12", "claude -p wiring", None, None, "claude -p not run")

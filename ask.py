@@ -2,7 +2,8 @@
 """ask.py - free-model draft/check helper.
 
   python ask.py --role draft --task task.txt --out draft.txt
-  python ask.py --role check --task draft.txt --out check.json [--draft-model openai/gpt-oss-120b]
+  python ask.py --role check --task draft.txt --out check.json [--draft-model openai/gpt-oss-120b] [--brief task.txt]
+  (--brief: strict mode; FAILs fragments, word-limit/required-element misses, banned phrases, invented facts)
 
 draft -> Groq (openai/gpt-oss-120b; fallback: fastest other Groq chat model from /models)
 check -> Groq first (a chat model from a different vendor than the draft model, Qwen preferred).
@@ -184,6 +185,57 @@ CHECK_SYS = ("You are a strict proofreader and fact-consistency checker for trad
              "never the whole sentence, e.g. \"On Piece\". No markdown, no prose.")
 
 
+CHECK_BRIEF_SYS = ("You are a STRICT editor and fact-checker for trading-card shop copy. You get the BRIEF that was given "
+                   "to the writer and the DRAFT it produced. FAIL the draft if ANY of these is true: "
+                   "(1) it is not made of complete sentences (a fragment such as 'A sealed Japanese booster box.' is a FAIL; "
+                   "hashtags and a short call-to-action line are fine); "
+                   "(2) it ignores a length or word limit, format, or any required element stated in the BRIEF; "
+                   "(3) it uses a banned phrase or breaks a 'do not' rule in the BRIEF; "
+                   "(4) it states a fact (product, set, language, stock, date, feature) that is not in the BRIEF; "
+                   "(5) it has a misspelt product, franchise or set name, a typo, or a contradiction. "
+                   "Reply with ONLY a JSON object: {\"verdict\": \"PASS\" or \"FAIL\", \"issues\": [\"...\"]}. "
+                   "Each issue is short and quotes ONLY the offending phrase (max 6 words) plus the rule broken. No markdown, no prose.")
+
+_MAXW = re.compile(r"(?:under|max(?:imum)?(?: of)?|at most|no more than|up to|within|limit(?: of)?|fewer than|less than|<=?)\s*(\d+)\s*words?"
+                   r"|(\d+)\s*words?\s*(?:max(?:imum)?|or (?:less|fewer)|limit)", re.I)
+_MINW = re.compile(r"(?:at least|min(?:imum)?(?: of)?|no fewer than|>=?)\s*(\d+)\s*words?", re.I)
+_BAN_LINE = re.compile(r"(?:banned|forbidden|never use|do not use|don't use|must not (?:use|say|include)|avoid)[^:\n]*:\s*(.*)", re.I)
+
+
+def brief_rules(brief):
+    """Deterministic limits parsed from the brief: (max_words, min_words, [banned phrases])."""
+    mx = [int(a or b) for a, b in _MAXW.findall(brief)]
+    mn = [int(m) for m in _MINW.findall(brief)]
+    banned = []
+    for line in brief.splitlines():
+        m = _BAN_LINE.search(line)
+        if not m:
+            continue
+        quoted = re.findall(r"[\"'“‘]([^\"'”’]{3,60})[\"'”’]", line)
+        if quoted:
+            banned += quoted
+        else:
+            banned += [x.strip(" .") for x in re.split(r"[,;.]|\bor\b", m.group(1)) if 3 <= len(x.strip(" .")) <= 60]
+    return (min(mx) if mx else None, max(mn) if mn else None, [b.lower() for b in banned])
+
+
+def rule_issues(brief, draft):
+    mx, mn, banned = brief_rules(brief)
+    body = re.sub(r"#\w+", "", draft)
+    n = len(draft.split())
+    out = []
+    if mx and n > mx:
+        out.append(f"over word limit: {n} words, max {mx}")
+    if mn and n < mn:
+        out.append(f"under word minimum: {n} words, min {mn}")
+    low = draft.lower()
+    out += [f"banned phrase: {b}" for b in banned if b in low]
+    sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", body) if x.strip()]
+    if sents and not re.search(r"[.!?]['\")\]]*\s*$", body.strip()):
+        out.append("last sentence has no end punctuation")
+    return out
+
+
 _PUNCT = {0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2014: "-", 0x2018: "'", 0x2019: "'",
           0x201C: '"', 0x201D: '"', 0x00A0: " ", 0x202F: " "}
 
@@ -256,7 +308,7 @@ def groq_check_models(gkey, exclude_vendor):
     return [m for m in GROQ_CHECK if m in ids] + [m for m in ids if m not in GROQ_CHECK]
 
 
-def try_groq_check(user, gkey, vendor):
+def try_groq_check(user, gkey, vendor, sysmsg=CHECK_SYS):
     """Return (model, verdict) from the first Groq model that answers with a parseable verdict, else None."""
     if not gkey:
         return None
@@ -268,7 +320,7 @@ def try_groq_check(user, gkey, vendor):
     for m in cands[:GROQ_CHECK_TRIES]:
         for attempt in (1, 2):
             try:
-                raw = chat_openai(GROQ, gkey, m, CHECK_SYS, user, "groq", "check")
+                raw = chat_openai(GROQ, gkey, m, sysmsg, user, "groq", "check")
                 return m, parse_verdict(raw)
             except SystemExit:
                 raise
@@ -278,10 +330,17 @@ def try_groq_check(user, gkey, vendor):
     return None
 
 
-def do_check(task, okey, draft_model, gkey=""):
+def do_check(task, okey, draft_model, gkey="", brief=None):
     vendor = draft_model.split("/")[0]
+    sysmsg = CHECK_SYS
     user = "Check this text:\n\n<<<\n" + ascii_punct(task) + "\n>>>"
-    got = try_groq_check(user, gkey, vendor)
+    if brief:
+        sysmsg = CHECK_BRIEF_SYS
+        user = "BRIEF:\n<<<\n" + ascii_punct(brief) + "\n>>>\n\nDRAFT:\n<<<\n" + ascii_punct(task) + "\n>>>"
+        ri = rule_issues(brief, task)
+        if ri:
+            return "local-rules", {"verdict": "FAIL", "issues": ri}
+    got = try_groq_check(user, gkey, vendor, sysmsg)
     if got:
         return got
     cands = []
@@ -295,7 +354,7 @@ def do_check(task, okey, draft_model, gkey=""):
             break
         tried += 1
         try:
-            raw = chat_openai(OR, okey, m, CHECK_SYS, user, "openrouter", "check")
+            raw = chat_openai(OR, okey, m, sysmsg, user, "openrouter", "check")
         except SystemExit:
             raise
         except Exception as e:
@@ -310,7 +369,7 @@ def do_check(task, okey, draft_model, gkey=""):
             except Exception:
                 if attempt == 1:
                     try:
-                        raw = chat_openai(OR, okey, m, CHECK_SYS, user, "openrouter", "check")
+                        raw = chat_openai(OR, okey, m, sysmsg, user, "openrouter", "check")
                     except SystemExit:
                         raise
                     except Exception:
@@ -322,7 +381,7 @@ def do_check(task, okey, draft_model, gkey=""):
         sys.exit(3)
     sys.stderr.write("[ask] no :free OpenRouter model responded; falling back to local Ollama\n")
     try:
-        raw = chat_local(CHECK_SYS, user, "check")
+        raw = chat_local(sysmsg, user, "check")
     except Exception as e:
         sys.stderr.write(f"[ask] HARD FAIL: local fallback failed ({type(e).__name__})\n")
         sys.exit(3)
@@ -331,7 +390,7 @@ def do_check(task, okey, draft_model, gkey=""):
             return LOCAL_MODEL, parse_verdict(raw)
         except Exception:
             if attempt == 1:
-                raw = chat_local(CHECK_SYS, user, "check")
+                raw = chat_local(sysmsg, user, "check")
     return LOCAL_MODEL, {"verdict": "FAIL", "issues": ["unparseable"]}
 
 
@@ -350,6 +409,7 @@ def main():
     ap.add_argument("--role", choices=["draft", "check"], required=True)
     ap.add_argument("--task", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--brief", default=None, help="check role: original task file; enables strict brief-aware checking")
     ap.add_argument("--draft-model", default=GROQ_DRAFT, help="vendor of this model is excluded from check")
     a = ap.parse_args()
     try:
@@ -358,6 +418,14 @@ def main():
         sys.stderr.write(f"[ask] cannot read task: {e}\n")
         sys.exit(4)
     guard(task)
+    brief = None
+    if a.brief:
+        try:
+            brief = open(a.brief, encoding="utf-8").read()
+        except OSError as e:
+            sys.stderr.write(f"[ask] cannot read brief: {e}"+chr(10))
+            sys.exit(4)
+        guard(brief)
     if a.role == "draft":
         key = getkey("GROQ_API_KEY")
         if not key:
@@ -370,7 +438,7 @@ def main():
         key = getkey("OPENROUTER_API_KEY")
         if not gkey and not key:
             keys_missing()
-        model, res = do_check(task, key, a.draft_model, gkey)
+        model, res = do_check(task, key, a.draft_model, gkey, brief)
         open(a.out, "w", encoding="utf-8").write(json.dumps(res, indent=2) + "\n")
         sys.stderr.write(f"[ask] check by {model}: {res['verdict']}\n")
 
