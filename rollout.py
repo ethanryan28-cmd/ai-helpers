@@ -75,7 +75,7 @@ def main():
     if sh(["git", "rev-parse", "--verify", "-q", f"origin/{default}"], repo, check=False) == "":
         default = "main"
     wt = os.path.join(tempfile.mkdtemp(prefix="rollout-"), "w")
-    branch = f"claude/free-loop-{DATE}"
+    branch = os.environ.get("ROLLOUT_BRANCH") or f"claude/free-loop-{DATE}"
     sh(["git", "worktree", "add", "-q", "-B", branch, wt, f"origin/{default}"], repo)
     try:
         os.makedirs(os.path.join(wt, "tools", "ai-loop"), exist_ok=True)
@@ -93,14 +93,18 @@ def main():
                "free models build and review it, PR only when tests and the checker pass. Reports go to branch claude/loop-reports.\n\n"
                "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>")
         sh(["git", "-c", "user.name=Claude Code", "-c", "user.email=noreply@anthropic.com", "commit", "-q", "-m", msg], wt)
-        sh(["git", "push", "-q", "-f", "origin", branch], wt)
+        sh(["git", "-c", "push.negotiate=true", "push", "-q", "-f", "origin", branch], wt)
         body = ("Adds `.github/workflows/free-loop.yml` (cron every 12h + manual dispatch) and the vendored helper in `tools/ai-loop/`.\n\n"
                 "- Free models only (Groq, Ollama Cloud and Cerebras if keyed, OpenRouter :free); cost $0.\n- PR-only: never pushes the default branch; reports on `claude/loop-reports`.\n"
                 "- Hard limits in code: no prices, discounts, listings, orders, payments, migrations, socials or email.\n\n"
                 "🤖 Generated with [Claude Code](https://claude.com/claude-code)")
-        out = sh(["gh", "pr", "create", "--base", default, "--head", branch, "--title", "Add free-model loop workflow", "--body", body], wt, check=False)
+        # REST only (GraphQL is blocked from cloud Claude Code sessions).
+        slug = sh(["git", "remote", "get-url", "origin"], wt).rstrip("/").removesuffix(".git").split("github.com/")[-1]
+        out = sh(["gh", "api", f"repos/{slug}/pulls", "-f", f"title={os.environ.get('ROLLOUT_TITLE', 'Add free-model loop workflow')}",
+                  "-f", f"head={branch}", "-f", f"base={default}", "-f", f"body={body}", "--jq", ".html_url"], wt, check=False)
         if "github.com" not in out:  # already exists
-            out = sh(["gh", "pr", "view", branch, "--json", "url", "--jq", ".url"], wt, check=False)
+            owner = slug.split("/")[0]
+            out = sh(["gh", "api", f"repos/{slug}/pulls?head={owner}:{branch}&state=open", "--jq", ".[0].html_url"], wt, check=False)
         print(out.splitlines()[-1] if out else "NO PR")
     finally:
         sh(["git", "worktree", "remove", "--force", wt], repo, check=False)
