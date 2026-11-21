@@ -316,7 +316,7 @@ def run_aider(wt, task, no_aider):
         git(["add", "-A"], sb)
         git(["-c", "user.name=loop", "-c", "user.email=loop@localhost", "commit", "-q", "--allow-empty", "-m", "sandbox"], sb)
         msg = BUILDER_RULES + "\n\nTASK: " + task["title"] + "\nEdit only: " + ", ".join(task["files"]) + "."
-        cmd = [exe, "--model", lm, "--edit-format", "diff", "--no-auto-commits", "--yes-always", "--map-tokens", "0", "--no-gitignore",
+        cmd = [exe, "--model", lm, "--edit-format", "whole", "--no-auto-commits", "--yes-always", "--map-tokens", "0", "--no-gitignore",
                "--no-pretty", "--no-stream", "--no-check-update", "--no-analytics", "--no-show-model-warnings", "--no-auto-lint",
                "--no-suggest-shell-commands", "--no-detect-urls", "--no-attribute-author", "--no-attribute-committer",
                "--input-history-file", os.path.join(sb, "..", "aider.input.history"),
@@ -472,7 +472,7 @@ def run(repo, state, wt, a):
     c, names = git(["status", "--porcelain"], wt)
     changed = [l[3:].strip().strip('"') for l in names.splitlines() if l.strip() and not os.path.basename(l[3:].strip().strip('"')).startswith(".aider")]
     if not changed:
-        return fail("builder made no change")
+        return fail("builder made no change; aider said: " + (ab.get("tail") or "")[-200:].replace("\n", " "))
     bad = [f for f in changed if FORBID_PATH.search(f.replace("\\", "/")) or f.replace("\\", "/") not in
            [x.replace("\\", "/") for x in pick["files"]] and not any(f.replace("\\", "/").startswith(x.rstrip("/") + "/") for x in pick["files"])]
     if bad:
