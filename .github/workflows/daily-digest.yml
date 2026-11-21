@@ -37,6 +37,7 @@ jobs:
           git config user.name "ai-helpers loop"
           git config user.email "loop@users.noreply.github.com"
           cp "$f" /tmp/digest.md
+          rm -f "$f"
           git fetch origin claude/digests || true
           if git rev-parse --verify -q origin/claude/digests >/dev/null; then git checkout -B claude/digests origin/claude/digests; else git checkout --orphan claude/digests && git rm -rfq . ; fi
           mkdir -p diag && cp /tmp/digest.md "$f"
