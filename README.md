@@ -23,3 +23,9 @@ Which work goes to helpers by default: see ROUTING.md (every repo CLAUDE.md poin
 - `rollout.py`: adds `.github/workflows/free-loop.yml` + vendored `tools/ai-loop/` to a repo via PR.
 - `digest.py` + `.github/workflows/daily-digest.yml`: daily digest to `diag/digest-YYYY-MM-DD.md` (branch `claude/digests`).
 See `LOOP-BUILD-REPORT.md`.
+
+## Ollama Cloud (21 Nov 2026)
+- Provider `ollamacloud` in `router.py` (`https://ollama.com/v1`, catalog from `https://ollama.com/api/tags`), key from env/secret `OLLAMA_API_KEY`.
+- Builder = Qwen Coder on Ollama Cloud, checker = DeepSeek on Ollama Cloud, drafter stays Groq (fastest). Without the key it is skipped and the old chain runs unchanged.
+- Runs off the PC (Actions), so the loop no longer needs the laptop for Qwen/DeepSeek.
+- After merge: re-run `python rollout.py <repo> "<cron>" [node]` per repo so the vendored `tools/ai-loop/` and workflow pick up the provider and the `OLLAMA_API_KEY` secret.
