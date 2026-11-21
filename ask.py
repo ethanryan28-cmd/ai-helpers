@@ -3,7 +3,8 @@
 
   python ask.py --role draft --task task.txt --out draft.txt
   python ask.py --role check --task draft.txt --out check.json [--draft-model openai/gpt-oss-120b] [--brief task.txt]
-  (--brief: strict mode; FAILs fragments, word-limit/required-element misses, banned phrases, invented facts)
+  (--brief: strict mode; FAILs fragments, word-limit/required-element misses, banned phrases, invented facts.
+   Always runs local rules + a model CLAIM CHECK and merges the issues.)
 
 draft -> Groq (openai/gpt-oss-120b; fallback: fastest other Groq chat model from /models)
 check -> Groq first (a chat model from a different vendor than the draft model, Qwen preferred).
@@ -175,7 +176,9 @@ def or_free_models(key, exclude_vendor):
 
 # --- roles ---------------------------------------------------------------------------------
 DRAFT_SYS = ("You draft short routine copy for a trading-card shop (captions, descriptions, summaries, boilerplate). "
-             "Use only facts given in the task. Do not invent prices, stock, dates or product details. "
+             "Use ONLY facts stated in the task or brief. Do not invent prices, stock, dates or product details. "
+             "Do not add warehouses, shipping speeds, dispatch times, locations, guarantees, freebies, bonuses, "
+             "discounts or origin/condition claims that the task does not state. Generic sales wording such as 'grab yours' is fine. "
              "Output only the draft text, no preamble.")
 CHECK_SYS = ("You are a strict proofreader and fact-consistency checker for trading-card shop copy. "
              "Look for: misspelt or wrong product/franchise/set names (e.g. 'One Piece', 'OP-13', 'Pokemon', 'Yu-Gi-Oh'), "
@@ -202,8 +205,16 @@ _MINW = re.compile(r"(?:at least|min(?:imum)?(?: of)?|no fewer than|>=?)\s*(\d+)
 _BAN_LINE = re.compile(r"(?:banned|forbidden|never use|do not use|don't use|must not (?:use|say|include)|avoid)[^:\n]*:\s*(.*)", re.I)
 
 
+_Q = "\"\u201c\u2018"
+_QE = "\"\u201d\u2019"
+_ONEQ = "[" + _Q + "]([^" + _Q + _QE + "]{3,60})[" + _QE + "]"
+_QLIST = re.compile(r"^\s*(?:" + _ONEQ + r"\s*(?:,|;|\band\b|\bor\b)?\s*)+")
+_REQ = re.compile(r"(?:end(?:s)? with|finish(?:es)? with|include|must say|sign off with|close with)\s*:?\s*" + _ONEQ, re.I)
+
+
 def brief_rules(brief):
-    """Deterministic limits parsed from the brief: (max_words, min_words, [banned phrases])."""
+    """Deterministic limits parsed from the brief: (max_words, min_words, [banned phrases]).
+    Only the list that follows a banned/forbidden/never keyword counts; REQUIRED phrases never do."""
     mx = [int(a or b) for a, b in _MAXW.findall(brief)]
     mn = [int(m) for m in _MINW.findall(brief)]
     banned = []
@@ -211,12 +222,16 @@ def brief_rules(brief):
         m = _BAN_LINE.search(line)
         if not m:
             continue
-        quoted = re.findall(r"[\"'“‘]([^\"'”’]{3,60})[\"'”’]", line)
-        if quoted:
-            banned += quoted
+        rest = m.group(1)
+        ql = _QLIST.match(rest)
+        if ql:
+            banned += re.findall(_ONEQ, ql.group(0))
         else:
-            banned += [x.strip(" .") for x in re.split(r"[,;.]|\bor\b", m.group(1)) if 3 <= len(x.strip(" .")) <= 60]
-    return (min(mx) if mx else None, max(mn) if mn else None, [b.lower() for b in banned])
+            first = re.split(r"\.(?:\s|$)", rest)[0]
+            banned += [x.strip(" .") for x in re.split(r"[,;]|\bor\b", first) if 3 <= len(x.strip(" .")) <= 60]
+    required = {r.lower().strip(" .") for r in _REQ.findall(brief)}
+    banned = [b.lower() for b in banned if b.lower().strip(" .") not in required]
+    return (min(mx) if mx else None, max(mn) if mn else None, banned)
 
 
 def rule_issues(brief, draft):
@@ -234,6 +249,56 @@ def rule_issues(brief, draft):
     if sents and not re.search(r"[.!?]['\")\]]*\s*$", body.strip()):
         out.append("last sentence has no end punctuation")
     return out
+
+
+CLAIM_SYS = ("You are a CLAIM CHECKER for trading-card shop copy. You get the BRIEF given to the writer and the DRAFT. "
+             "List every factual claim in the DRAFT about: places or locations, warehouses, shipping or dispatch, origin, condition, "
+             "stock or availability, timing, freebies, bonuses, discounts, guarantees. Generic sales wording ('grab yours', 'don't miss out') "
+             "is not a claim. For each claim decide if the BRIEF supports it. A claim the BRIEF does not state is UNSUPPORTED. "
+             "Reply with ONLY JSON: {\"claims\": [{\"phrase\": \"...\", \"supported\": true or false}], \"unsupported\": [\"phrase\", ...]} "
+             "where each phrase quotes the exact words from the DRAFT (max 6 words). No markdown, no prose.")
+
+# deterministic backstop: risky claim wording that the brief never uses
+_PLACES = ("melbourne", "sydney", "brisbane", "perth", "adelaide", "canberra", "hobart", "darwin", "tokyo", "japan",
+           "victoria", "queensland", "nsw", "tasmania")
+_RISKY = ("warehouse", "free", "guarantee", "guaranteed", "same", "next", "overnight", "express", "stock", "limited",
+          "restock", "worldwide", "bonus", "gift", "authentic", "genuine", "100%") + _PLACES
+_CLAIM_PATTERNS = [
+    r"same[- ]day(?:\s+\w+)?", r"next[- ]day(?:\s+\w+)?", r"\b(?:\w+\s+)?warehouse", r"\bfree\s+\w+(?:\s+\w+)?",
+    r"\b(?:\w+\s+)?guarantee[sd]?", r"\bovernight(?:\s+\w+)?", r"\bexpress\s+\w+", r"\bin stock\b",
+    r"\blimited\s+(?:stock|edition|run|supply)", r"\brestock\w*", r"\bworldwide\b", r"\bbonus\s+\w+", r"\b100%\s*\w*",
+    r"\b(?:authentic|genuine)\b", r"\b(?:" + "|".join(_PLACES) + r")\b(?:\s+\w+)?",
+]
+
+
+def claim_lint(brief, draft):
+    bl = ascii_punct(brief).lower()
+    found = []
+    for rx in _CLAIM_PATTERNS:
+        for m in re.finditer(rx, draft, re.I):
+            ph = re.sub(r"\s+", " ", m.group(0).strip())
+            words = re.sub(r"[^a-z0-9%]+", " ", ph.lower()).split()
+            risky = [w for w in words if w in _RISKY]
+            if not risky or all(re.search(r"\b" + re.escape(w) + r"\b", bl) for w in risky):
+                continue
+            found.append(ph)
+    found = sorted(set(found), key=len, reverse=True)
+    out = []
+    for f in found:  # drop phrases wholly inside a longer flagged phrase
+        if not any(f.lower() in o.lower() for o in out):
+            out.append(f)
+    return [f'unsupported claim: "{f}" (not in brief)' for f in out]
+
+
+def parse_claims(text):
+    d = json.loads(strip_fences(text))
+    un = d.get("unsupported")
+    if un is None:
+        un = [c.get("phrase", "") for c in d.get("claims", []) if isinstance(c, dict) and c.get("supported") is False]
+    if not isinstance(un, list):
+        raise ValueError("bad shape")
+    un = [str(u).strip() for u in un if str(u).strip()]
+    return {"verdict": "FAIL" if un else "PASS", "issues": [f'unsupported claim: "{u}" (not in brief)' for u in un]}
 
 
 _PUNCT = {0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2014: "-", 0x2018: "'", 0x2019: "'",
@@ -308,7 +373,8 @@ def groq_check_models(gkey, exclude_vendor):
     return [m for m in GROQ_CHECK if m in ids] + [m for m in ids if m not in GROQ_CHECK]
 
 
-def try_groq_check(user, gkey, vendor, sysmsg=CHECK_SYS):
+def try_groq_check(user, gkey, vendor, sysmsg=CHECK_SYS, parse=None):
+    parse = parse or parse_verdict
     """Return (model, verdict) from the first Groq model that answers with a parseable verdict, else None."""
     if not gkey:
         return None
@@ -321,7 +387,7 @@ def try_groq_check(user, gkey, vendor, sysmsg=CHECK_SYS):
         for attempt in (1, 2):
             try:
                 raw = chat_openai(GROQ, gkey, m, sysmsg, user, "groq", "check")
-                return m, parse_verdict(raw)
+                return m, parse(raw)
             except SystemExit:
                 raise
             except Exception as e:
@@ -330,17 +396,9 @@ def try_groq_check(user, gkey, vendor, sysmsg=CHECK_SYS):
     return None
 
 
-def do_check(task, okey, draft_model, gkey="", brief=None):
-    vendor = draft_model.split("/")[0]
-    sysmsg = CHECK_SYS
-    user = "Check this text:\n\n<<<\n" + ascii_punct(task) + "\n>>>"
-    if brief:
-        sysmsg = CHECK_BRIEF_SYS
-        user = "BRIEF:\n<<<\n" + ascii_punct(brief) + "\n>>>\n\nDRAFT:\n<<<\n" + ascii_punct(task) + "\n>>>"
-        ri = rule_issues(brief, task)
-        if ri:
-            return "local-rules", {"verdict": "FAIL", "issues": ri}
-    got = try_groq_check(user, gkey, vendor, sysmsg)
+def run_model(sysmsg, user, okey, gkey, vendor, parse=None):
+    parse = parse or parse_verdict
+    got = try_groq_check(user, gkey, vendor, sysmsg, parse)
     if got:
         return got
     cands = []
@@ -365,7 +423,7 @@ def do_check(task, okey, draft_model, gkey="", brief=None):
             continue
         for attempt in (1, 2):
             try:
-                return m, parse_verdict(raw)
+                return m, parse(raw)
             except Exception:
                 if attempt == 1:
                     try:
@@ -387,11 +445,42 @@ def do_check(task, okey, draft_model, gkey="", brief=None):
         sys.exit(3)
     for attempt in (1, 2):
         try:
-            return LOCAL_MODEL, parse_verdict(raw)
+            return LOCAL_MODEL, parse(raw)
         except Exception:
             if attempt == 1:
                 raw = chat_local(sysmsg, user, "check")
     return LOCAL_MODEL, {"verdict": "FAIL", "issues": ["unparseable"]}
+
+
+def do_check(task, okey, draft_model, gkey="", brief=None):
+    vendor = draft_model.split("/")[0]
+    if not brief:
+        return run_model(CHECK_SYS, "Check this text:\n\n<<<\n" + ascii_punct(task) + "\n>>>", okey, gkey, vendor)
+    user = "BRIEF:\n<<<\n" + ascii_punct(brief) + "\n>>>\n\nDRAFT:\n<<<\n" + ascii_punct(task) + "\n>>>"
+    local = rule_issues(brief, task) + claim_lint(brief, task)
+    models, issues = [], list(local)
+    for sysmsg, parse, label in ((CHECK_BRIEF_SYS, parse_verdict, "strict"), (CLAIM_SYS, parse_claims, "claims")):
+        try:
+            m, res = run_model(sysmsg, user, okey, gkey, vendor, parse)
+        except SystemExit:
+            if not local:
+                raise
+            sys.stderr.write(f"[ask] {label} model check unavailable; returning local-rule result\n")
+            issues.append(f"NOT CHECKED: model {label} check unavailable")
+            continue
+        models.append(m)
+        if label == "claims":  # weak models quote the brief; keep only phrases really present in the draft
+            dl = re.sub(r"\s+", " ", ascii_punct(task).lower())
+            res["issues"] = [i for i in res["issues"] if re.sub(r"\s+", " ", (re.findall(r'"(.*?)"', i) or [""])[0].lower()) in dl]
+        issues += res["issues"]
+    seen, merged = set(), []
+    for i in issues:
+        if i.lower() not in seen:
+            seen.add(i.lower())
+            merged.append(i)
+    real = [i for i in merged if not i.startswith("NOT CHECKED")]
+    name = "+".join((["local-rules"] if local else []) + models)
+    return name, {"verdict": "FAIL" if real else "PASS", "issues": merged}
 
 
 def keys_missing():
