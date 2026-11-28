@@ -5,6 +5,8 @@ The table is built from data (deterministic). The drafter model writes a 3-sente
 model verifies that summary against the data; if the checker says FAIL (or models are down) the plain summary is used.
 Reads each repo's branch claude/loop-reports via `gh api` (set GH_TOKEN to a token that can read the repos).
 Local-only repos (symbasis-site) are read from the local git branch when run on the PC, else marked NOT CHECKED.
+This repo is PUBLIC, so the digest holds repo names, statuses, timestamps, PR numbers and counts only. Task text,
+PR titles and NEEDS-CLAUDE text come from private repos and are never written out or sent to a model.
 """
 import base64, json, os, re, subprocess, sys
 from datetime import datetime, timedelta, timezone
@@ -51,6 +53,14 @@ def prs(repo, since):
     return [r for r in rows if re.match(r"claude/loop-\d{8}-", r["headRefName"]) and r["createdAt"] >= since]
 
 
+STATUS_RX = r"PASS|PASS-LOCAL|NO-TASK|FAIL|ERROR"
+
+
+def safe(value, pattern):
+    """A field from a private repo's report is published only if it matches a narrow shape."""
+    return value if isinstance(value, str) and re.fullmatch(pattern, value) else "-"
+
+
 def collect(day):
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
     data = []
@@ -78,14 +88,15 @@ def status_of(d):
 
 
 def table(data):
-    rows = ["| Repo | Status | Last run | Task | PRs opened (24h) | Merged | NEEDS-CLAUDE |", "|---|---|---|---|---|---|---|"]
+    rows = ["| Repo | Status | Last run | PRs opened (24h) | Merged | NEEDS-CLAUDE |", "|---|---|---|---|---|---|"]
     for d in data:
         l = d["latest"] or {}
         prs_ = d["prs"] or []
         merged = sum(1 for p in prs_ if p.get("mergedAt"))
         needs = len(d["needs"])
-        rows.append(f"| {d['repo']} | {status_of(d)} | {l.get('ts', '-')} ({l.get('status', '-')}) | {(l.get('task') or '-')[:60]} | "
-                    f"{len(prs_)} | {merged} | {needs} |")
+        ts = safe(l.get("ts"), r"\d{4}-\d{2}-\d{2}T[\d:]{4,8}Z")
+        last = safe(l.get("status"), STATUS_RX)
+        rows.append(f"| {d['repo']} | {status_of(d)} | {ts} ({last}) | {len(prs_)} | {merged} | {needs} |")
     return "\n".join(rows)
 
 
@@ -93,7 +104,8 @@ def facts(data):
     out = []
     for d in data:
         l = d["latest"] or {}
-        out.append({"repo": d["repo"], "status": status_of(d), "last_status": l.get("status"), "prs_opened": len(d["prs"] or []),
+        out.append({"repo": d["repo"], "status": status_of(d), "last_status": safe(l.get("status"), STATUS_RX),
+                    "prs_opened": len(d["prs"] or []),
                     "prs_merged": sum(1 for p in (d["prs"] or []) if p.get("mergedAt")), "needs_claude": len(d["needs"])})
     return out
 
@@ -137,11 +149,11 @@ def main():
     for d in data:
         for p in d["prs"] or []:
             any_pr = True
-            lines.append(f"- {d['repo']} #{p['number']} {p['state']}{' (merged)' if p.get('mergedAt') else ''}: {p['title']} - {p['url']}")
+            lines.append(f"- {d['repo']} #{p['number']} {p['state']}{' (merged)' if p.get('mergedAt') else ''}")
     if not any_pr:
         lines.append("- none")
     lines += ["", "## NEEDS-CLAUDE items"]
-    n = [f"- {d['repo']}: {x[2:]}" for d in data for x in d["needs"]]
+    n = [f"- {d['repo']}: {len(d['needs'])} item(s), text in that repo's NEEDS-CLAUDE.md" for d in data if d["needs"]]
     lines += n or ["- none"]
     lines += ["", "## Not in the loop", "- " + "\n- ".join(f"{r}: NO REMOTE (not looped)" for r in NO_REMOTE),
               "- " + "\n- ".join(f"{r}: NOT FOUND" for r in NOT_FOUND),
