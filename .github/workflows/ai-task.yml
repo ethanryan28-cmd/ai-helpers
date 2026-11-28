@@ -15,23 +15,29 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       PYTHONIOENCODING: utf-8
+    # This repo is public, so its Actions logs are too. Inputs are read from the event file inside the step:
+    # a github.event.inputs expression in run: or env: would be printed in the log.
     steps:
-      - name: Mask token
-        run: echo "::add-mask::${{ github.event.inputs.token }}"
       - uses: actions/checkout@v4
+        with: {persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - name: Run
-        env:
-          TASK: ${{ github.event.inputs.task }}
-          MODE: ${{ github.event.inputs.mode }}
-          APP_ID: ${{ github.event.inputs.app_id }}
-          INTERACTION_TOKEN: ${{ github.event.inputs.token }}
-        run: python discord_task.py
+        shell: python
+        run: |
+          import json, os, subprocess, sys
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              i = json.load(f).get("inputs") or {}
+          reply = i.get("token") or ""
+          if reply:
+              print("::add-mask::" + reply, flush=True)
+          extra = {"TASK": i.get("task") or "", "MODE": i.get("mode") or "auto",
+                   "APP_ID": i.get("app_id") or "", "INTERACTION_" "TOKEN": reply}
+          sys.exit(subprocess.run([sys.executable, "discord_task.py"], env={**os.environ, **extra}).returncode)
