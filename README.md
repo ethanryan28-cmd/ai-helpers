@@ -29,3 +29,8 @@ See `LOOP-BUILD-REPORT.md`.
 - Builder = Qwen Coder on Ollama Cloud, checker = DeepSeek on Ollama Cloud, drafter stays Groq (fastest). Without the key it is skipped and the old chain runs unchanged.
 - Runs off the PC (Actions), so the loop no longer needs the laptop for Qwen/DeepSeek.
 - After merge: re-run `python rollout.py <repo> "<cron>" [node]` per repo so the vendored `tools/ai-loop/` and workflow pick up the provider and the `OLLAMA_API_KEY` secret.
+
+## Discord + auto-seed (28 Nov 2026)
+- `/ai task:<text> [mode]` in Discord -> Cloudflare Worker (`worker/`, free tier, locked to Ethan's user ID) -> `ai-task.yml` -> `discord_task.py` runs the free-model chain (build for code-ish, draft otherwise, different-vendor check) and posts the answer back via the interaction followup. No bot token on the runtime path.
+- Setup (hands-only, once): see PR description. `discord-register.yml` registers the command from secret `DISCORD_BOT_TOKEN`.
+- `loop.py` auto-seed: when QUEUE.md has no usable `[loop]` task, the drafter proposes ONE docs/tests task (same hard limits, never repeats, at most once per ~20h per repo). Disable with env `LOOP_NO_SEED=1`. Re-run `rollout.py` per repo to vendor the new loop.py.

@@ -1,0 +1,5 @@
+name = "ai-router"
+main = "discord-worker.js"
+compatibility_date = "2026-11-01"
+[vars]
+ALLOWED_USER_ID = "719773155593551974"

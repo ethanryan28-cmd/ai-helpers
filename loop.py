@@ -398,6 +398,8 @@ def main():
         qp = os.path.join(repo.path, "QUEUE.md")
         ts = parse_tasks(open(qp, encoding="utf-8").read()) if os.path.exists(qp) else []
         n = sum(1 for t in ts if not blocked_reason(t, repo))
+        if n == 0 and os.environ.get("LOOP_NO_SEED") != "1" and seed_due(State(repo)):
+            n = 1  # nothing queued: one auto-seeded docs/tests task per ~day (keeps Actions minutes in budget)
         print(f"tasks={n}")
         if os.environ.get("GITHUB_OUTPUT"):
             open(os.environ["GITHUB_OUTPUT"], "a").write(f"tasks={n}" + chr(10))
@@ -416,6 +418,48 @@ def main():
                       learn=f"run crashed: {type(e).__name__}")
     finally:
         git(["worktree", "remove", "--force", wt], repo.path)
+
+
+SEED_SYS = ("You improve a software repo through small, safe changes. Reply with ONLY one line in this exact format:\n"
+            "- [ ] [loop] <imperative task, max 15 words> (files: <one existing file path>)\n"
+            "Choose one file from the list. Only docs (.md/.txt) or test files. Examples: fix typos or unclear steps in a README, "
+            "document an undocumented script, add one missing small unit test. Never mention prices, listings, orders, payments, secrets, social posts or email.")
+
+
+def seed_due(state, hours=20):
+    try:
+        last = datetime.fromisoformat(state.data.get("seed_at", "1970-01-01T00:00:00+00:00"))
+    except ValueError:
+        return True
+    return (now() - last).total_seconds() > hours * 3600
+
+
+def auto_seed(wt, repo, state):
+    """When QUEUE.md has no usable [loop] task, ask the drafter for one safe docs/tests task so the repo still improves daily.
+    Returns a task dict or None. Same blocked_reason() limits as any human-queued task; never repeats a title."""
+    r = subprocess.run(["git", "ls-files"], cwd=wt, capture_output=True, text=True)
+    if not seed_due(state):
+        return None
+    files = [f for f in r.stdout.splitlines() if (f.lower().endswith(DOC_EXT) or TEST_PATH.search(f.lower()))
+             and not FORBID_PATH.search(f) and os.path.getsize(os.path.join(wt, f)) < 40000][:80]
+    if not files:
+        return None
+    done = state.data.setdefault("seeded", [])
+    user = "Files you may choose from:\n" + "\n".join(files) + "\nAlready done (do not repeat): " + "; ".join(done[-15:])
+    try:
+        _, _, text = router.complete("drafter", SEED_SYS, user, max_tokens=200)
+    except Exception as e:
+        print(f"[loop] auto-seed skipped: {type(e).__name__}")
+        return None
+    for line in text.splitlines():
+        t = next(iter(parse_tasks(line.strip())), None)
+        if not t or t["title"] in done or any(f not in files for f in t["files"]) or blocked_reason(t, repo):
+            continue
+        done.append(t["title"])
+        state.data["seed_at"] = now().isoformat()
+        print(f"[loop] auto-seeded: {t['title']}")
+        return t
+    return None
 
 
 def run(repo, state, wt, a):
@@ -444,6 +488,8 @@ def run(repo, state, wt, a):
         extra = (state.files.get("NEEDS-CLAUDE.md") or "# NEEDS-CLAUDE\n").rstrip() + "\n" + "".join(
             f"- {now().strftime('%Y-%m-%d')} {n}\n" for n in needs)
         state.files["NEEDS-CLAUDE.md"] = extra
+    if not pick and not a.task_id and os.environ.get("LOOP_NO_SEED") != "1":
+        pick = auto_seed(wt, repo, state)
     if not pick:
         return finish(repo, state, None, "NO-TASK", None, needs_claude=needs, note="no open [loop] task in QUEUE.md")
     print(f"[loop] task {pick['id']}: {pick['title']}")
