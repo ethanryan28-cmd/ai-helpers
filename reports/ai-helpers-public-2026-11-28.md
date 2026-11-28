@@ -61,7 +61,7 @@ Also public (not counted by the gate):
 
 - Worker dispatches `ai-task.yml` on ref `main`; inputs task, mode, app_id and token match; mode choices auto, draft, build match; register script and worker agree on the `ai` command. `node --check`: OK.
 - `discord-register.yml` not dispatched: no bot token.
-- Worker not deployed or touched. Deployment is unconfirmed.
+- Worker not deployed or touched by this run. Deployment is unconfirmed. A local deploy attempt made outside this run (17:39 AEDT) stopped at step 1: `worker/wrangler.toml` missing, because that checkout was on a branch without the worker folder.
 - Minor: the worker ignores the dispatch response, so a failed dispatch leaves Discord showing "thinking".
 
 ## 6. Central loop plan: PASS
