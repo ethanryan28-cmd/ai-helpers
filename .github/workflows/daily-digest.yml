@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: "23 21 * * *"
   workflow_dispatch:
+# contents: write is needed to push the digest to claude/digests.
 permissions:
   contents: write
 concurrency:
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
