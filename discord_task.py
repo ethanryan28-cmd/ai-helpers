@@ -27,6 +27,34 @@ def ask(role, text, extra=()):
         return r.returncode, out, (r.stderr or "").strip().splitlines()[:1]
 
 
+PROVIDERS = ("groq", "gemini", "cerebras", "openrouter")
+SYS = "You are a concise, accurate assistant. Answer the task directly. Australian spelling."
+
+
+def ask_provider(prov, task, role):
+    """One specific free AI (router restricted to that provider). Returns (model, text) or raises."""
+    import router
+    _, model, text = router.complete(role, SYS, task, max_tokens=1500, timeout=60, max_models=2, only=prov)
+    return model, text.strip()
+
+
+def run_named(task, mode):
+    """mode = a provider name -> that AI only; 'all' -> every keyed free AI answers, shown side by side."""
+    if len(task) > 12000 or re.search(r"(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*\S{8,}|sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|gsk_[A-Za-z0-9]{20,}", task):
+        return "AI Router: blocked, the task looks like it contains a secret."
+    role = pick_role(task, "auto")
+    out = []
+    for prov in (PROVIDERS if mode == "all" else (mode,)):
+        try:
+            model, text = ask_provider(prov, task, role)
+            out.append(f"**{prov}** ({model.split('/')[-1]}):\n{text[: 1500 if mode != 'all' else 420]}")
+        except SystemExit:
+            out.append(f"**{prov}**: blocked")
+        except Exception as e:
+            out.append(f"**{prov}**: no answer ({type(e).__name__}; key missing or rate-limited)")
+    return "\n\n".join(out)
+
+
 def post(app, token, content):
     url = f"https://discord.com/api/v10/webhooks/{app}/{token}/messages/@original"
     req = urllib.request.Request(url, data=json.dumps({"content": content[:1990]}).encode(), method="PATCH",
@@ -39,6 +67,8 @@ def main():
     app, token = os.environ["APP_ID"], os.environ["INTERACTION_TOKEN"]
     if not task:
         return post(app, token, "Empty task.")
+    if mode in PROVIDERS or mode == "all":
+        return post(app, token, run_named(task, mode))
     role = pick_role(task, mode)
     code, draft, err = ask(role, task)
     if code != 0:

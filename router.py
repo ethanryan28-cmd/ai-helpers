@@ -184,10 +184,12 @@ def resolve(role, provider, wanted, live):
     return None
 
 
-def candidates(role, exclude_vendor=None):
+def candidates(role, exclude_vendor=None, only=None):
     """Ordered [(provider, model)] for a role, honouring the chain and logging skips/swaps."""
     wp, wid = WANTED[role]
     order = [wp] + [p for p in CHAIN if p != wp]
+    if only:
+        order = [p for p in order if p == only]
     out, seen = [], set()
     for prov in order:
         if prov == "ollama":
@@ -251,11 +253,11 @@ def _chat(provider, model, system, user, max_tokens, role, timeout):
     return text
 
 
-def complete(role, system, user, max_tokens=2048, timeout=90, exclude_vendor=None, parse=None, max_models=8):
+def complete(role, system, user, max_tokens=2048, timeout=90, exclude_vendor=None, parse=None, max_models=8, only=None):
     """Walk the chain until a model answers (and `parse(text)` succeeds, if given).
     Returns (provider, model, text_or_parsed). Raises RuntimeError when every step failed."""
     last = None
-    cands = candidates(role, exclude_vendor)
+    cands = candidates(role, exclude_vendor, only)
     tried = 0
     for prov, model in cands:
         if prov in _DEAD:
