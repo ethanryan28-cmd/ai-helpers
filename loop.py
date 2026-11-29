@@ -27,7 +27,7 @@ import router  # noqa: E402
 OWNER_OK = "ethanryan28-cmd"          # auto-merge only on repos owned by Ethan
 REPORT_BRANCH = "claude/loop-reports"
 LOCAL_ONLY = {"symbasis-site"}        # Brendan's: no push, no PR, no workflow
-PR_ONLY = {"FormFinder", "symbasis-site"}  # never auto-merge (shared)
+PR_ONLY = {"FormFinder", "formfinder-landing", "symbasis-site"}  # never auto-merge (shared with Carl / Brendan)
 MAX_FILES, MAX_LINES = 8, 400
 FORBID_WORDS = re.compile(
     r"pric(?:e|es|ing)|discount|coupon|relist|ebay|listing|fulfil|tracking|payment|stripe|checkout|refund|"
@@ -216,11 +216,11 @@ def blocked_reason(task, repo=None):
             return f"file not allowed: {f}"
     if not task["files"]:
         return "no (files: ...) listed"
-    if repo is not None and repo.name.lower().startswith("omnirotate"):  # trade/scoring logic never goes to free models
+    if repo is not None and repo.name.lower().startswith(("omnirotate", "carry-bot")):  # trade/scoring logic never goes to free models
         for f in task["files"]:
             fl = f.replace("\\", "/").lower()
             if not (fl.endswith(DOC_EXT) or TEST_PATH.search(fl)):
-                return f"omnirotate repos: docs/tests only, not {f}"
+                return f"trading repos: docs/tests only, not {f}"
     return None
 
 
@@ -426,7 +426,8 @@ SEED_SYS = ("You improve a software repo through small, safe changes. Reply with
             "document an undocumented script, add one missing small unit test. Never mention prices, listings, orders, payments, secrets, social posts or email.")
 
 
-def seed_due(state, hours=20):
+def seed_due(state, hours=None):
+    hours = hours if hours is not None else float(os.environ.get("LOOP_SEED_HOURS", "20"))
     try:
         last = datetime.fromisoformat(state.data.get("seed_at", "1970-01-01T00:00:00+00:00"))
     except ValueError:
