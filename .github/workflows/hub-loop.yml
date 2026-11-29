@@ -1,0 +1,93 @@
+# Hub loop (Ethan 29 Nov 2026: "all of my projects progressing automatically, 24/7").
+# Runs the free-model loop (loop.py) against every project repo FROM this public repo, because public-repo
+# Actions minutes are free and the private repos' own free-loop.yml runs are billing-blocked (free minutes used up).
+# Groq/OpenRouter do the work; no Claude, no cost.
+#
+# PUBLIC LOGS: this repo is public, so its logs are too. Private-repo text must never be printed here.
+# loop.py's output goes to a file that is never uploaded; only the status word and counts are printed.
+# Full reports go to each private repo's branch claude/loop-reports.
+#
+# Needs repo secret LOOP_TOKEN (fine-grained PAT: the repos below, Contents + Pull requests read/write).
+# Falls back to DIGEST_TOKEN if LOOP_TOKEN is not set.
+# Client repos (clearsky-seo, Sideways, skincare-store, symbasis-loop) are deliberately NOT here (Ethan 21 Nov 2026:
+# client sites stay out of the free-AI loop); the Claude Code loop covers them.
+name: hub-loop
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      only: {description: "run one repo only (blank = all)", required: false, default: ""}
+permissions:
+  contents: read
+concurrency:
+  group: hub-loop
+  cancel-in-progress: false
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        repo: [hoko-collectables, omnirotate-backend, omnirotate-research, formfinder-landing, cardflow, carry-bot,
+               neon-sparkle, dispensed-referrals, lean-mods, freelance-platforms, youtube-channels]
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GH_TOKEN: ${{ secrets.LOOP_TOKEN || secrets.DIGEST_TOKEN }}
+      LOOP_SEED_HOURS: "6"
+      PYTHONIOENCODING: utf-8
+      REPO: ${{ matrix.repo }}
+      ONLY: ${{ github.event.inputs.only }}
+    steps:
+      - name: Skip check
+        id: skip
+        run: |
+          if [ -n "$ONLY" ] && [ "$ONLY" != "$REPO" ]; then echo "run=no" >> "$GITHUB_OUTPUT"; echo "$REPO: skipped (only=$ONLY)"; else echo "run=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.skip.outputs.run == 'yes'
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        if: steps.skip.outputs.run == 'yes'
+        with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        if: steps.skip.outputs.run == 'yes'
+        with: {node-version: "20"}
+      - name: Clone target (token never printed)
+        id: clone
+        if: steps.skip.outputs.run == 'yes'
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "$REPO: BLOCKED - LOOP_TOKEN secret not set"; echo "ok=no" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git clone -q --filter=blob:none "https://x-access-token:${GH_TOKEN}@github.com/ethanryan28-cmd/${REPO}.git" "target/${REPO}" >/tmp/clone.log 2>&1; then
+            git -C "target/${REPO}" remote set-head origin --auto >/dev/null 2>&1 || true
+            echo "ok=yes" >> "$GITHUB_OUTPUT"; echo "$REPO: cloned"
+          else
+            echo "$REPO: BLOCKED - token cannot read this repo (add it to LOOP_TOKEN's repository list)"; echo "ok=no" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Probe
+        id: probe
+        if: steps.clone.outputs.ok == 'yes'
+        run: |
+          python loop.py --repo "target/${REPO}" --probe >/tmp/probe.log 2>&1 || true
+          n=$(grep -oE '^tasks=[0-9]+' /tmp/probe.log | tail -1 | cut -d= -f2); n=${n:-0}
+          echo "tasks=$n" >> "$GITHUB_OUTPUT"; echo "$REPO: eligible tasks=$n"
+      - name: Install Aider (only when there is work)
+        if: steps.clone.outputs.ok == 'yes' && steps.probe.outputs.tasks != '0'
+        run: pip install -q aider-chat >/tmp/pip.log 2>&1 || echo "aider install failed"
+      - name: Run loop (output kept private)
+        if: steps.clone.outputs.ok == 'yes' && steps.probe.outputs.tasks != '0'
+        run: |
+          git config --global user.name "ai-helpers loop"; git config --global user.email "loop@users.noreply.github.com"
+          set +e
+          python loop.py --repo "target/${REPO}" >/tmp/loop.log 2>&1
+          code=$?
+          status=$(grep -oE '^## [0-9:]+ UTC - [^ ]+ - [A-Z-]+' /tmp/loop.log | tail -1 | awk '{print $NF}')
+          prs=$(grep -cE '^- Pr: https://github.com/' /tmp/loop.log)
+          rep=$(grep -oE '^\[loop\] report: (pushed|local-only|skipped|PUSH FAILED)' /tmp/loop.log | tail -1 | sed 's/.*report: //')
+          echo "$REPO: status=${status:-UNKNOWN} exit=$code prs_opened=$prs report=${rep:-none}"
+          echo "| $REPO | ${status:-UNKNOWN} | $prs | ${rep:-none} |" >> "$GITHUB_STEP_SUMMARY"
+          exit 0

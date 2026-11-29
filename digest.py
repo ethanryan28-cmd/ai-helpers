@@ -16,7 +16,8 @@ sys.path.insert(0, HERE)
 import router  # noqa: E402
 
 OWNER = "ethanryan28-cmd"
-REPOS = ["hoko-collectables", "omnirotate-research", "omnirotate-backend", "formfinder-landing", "cardflow"]
+REPOS = ["hoko-collectables", "omnirotate-research", "omnirotate-backend", "formfinder-landing", "cardflow", "carry-bot",
+         "neon-sparkle", "dispensed-referrals", "lean-mods", "freelance-platforms", "youtube-channels"]
 LOCAL_ONLY = {"symbasis-site": os.path.expanduser("~/symbasis-site")}
 NO_REMOTE = ["sideways-site"]
 NOT_FOUND = ["E:\\claudecode\\FormFinder (no E: drive on this PC)"]
