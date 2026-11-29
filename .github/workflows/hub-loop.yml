@@ -39,6 +39,7 @@ jobs:
       CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GH_TOKEN: ${{ secrets.LOOP_TOKEN || secrets.DIGEST_TOKEN }}
+      LOOP_TOKEN_SET: ${{ secrets.LOOP_TOKEN != '' }}
       LOOP_SEED_HOURS: "6"
       PYTHONIOENCODING: utf-8
       REPO: ${{ matrix.repo }}
@@ -66,7 +67,8 @@ jobs:
             git -C "target/${REPO}" remote set-head origin --auto >/dev/null 2>&1 || true
             echo "ok=yes" >> "$GITHUB_OUTPUT"; echo "$REPO: cloned"
           else
-            echo "$REPO: BLOCKED - token cannot read this repo (add it to LOOP_TOKEN's repository list)"; echo "ok=no" >> "$GITHUB_OUTPUT"
+            code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/ethanryan28-cmd/${REPO}")
+            echo "$REPO: BLOCKED - clone failed (LOOP_TOKEN set=${LOOP_TOKEN_SET}, repo API HTTP ${code})"; echo "ok=no" >> "$GITHUB_OUTPUT"
           fi
       - name: Probe
         id: probe
