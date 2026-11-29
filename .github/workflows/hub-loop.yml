@@ -38,8 +38,8 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GH_TOKEN: ${{ secrets.LOOP_TOKEN || secrets.DIGEST_TOKEN }}
-      LOOP_TOKEN_SET: ${{ secrets.LOOP_TOKEN != '' }}
+      GH_TOKEN: ${{ secrets.LOOP_TOKEN1 || secrets.LOOP_TOKEN || secrets.DIGEST_TOKEN }}
+      LOOP_TOKEN_SET: ${{ secrets.LOOP_TOKEN1 != '' || secrets.LOOP_TOKEN != '' }}
       LOOP_SEED_HOURS: "6"
       PYTHONIOENCODING: utf-8
       REPO: ${{ matrix.repo }}
