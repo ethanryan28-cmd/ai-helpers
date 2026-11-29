@@ -39,6 +39,8 @@ jobs:
       CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GH_TOKEN: ${{ secrets.LOOP_TOKEN1 || secrets.LOOP_TOKEN || secrets.DIGEST_TOKEN }}
+      T1_SET: ${{ secrets.LOOP_TOKEN1 != '' }}
+      T0_SET: ${{ secrets.LOOP_TOKEN != '' }}
       LOOP_TOKEN_SET: ${{ secrets.LOOP_TOKEN1 != '' || secrets.LOOP_TOKEN != '' }}
       LOOP_SEED_HOURS: "6"
       PYTHONIOENCODING: utf-8
@@ -70,7 +72,7 @@ jobs:
             code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/ethanryan28-cmd/${REPO}")
             ucode=$(curl -s -D /tmp/h.txt -o /tmp/u.json -w "%{http_code}" -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/user)
             case "$GH_TOKEN" in ghp_*) ttype=classic;; github_pat_*) ttype=fine-grained;; *) ttype=other;; esac
-            scopes=$(grep -i '^x-oauth-scopes:' /tmp/h.txt | cut -d: -f2- | tr -d '\r' | xargs); echo "$REPO: token type=${ttype} scopes=[${scopes:-none}]"
+            scopes=$(grep -i '^x-oauth-scopes:' /tmp/h.txt | cut -d: -f2- | tr -d '\r' | xargs); echo "$REPO: LOOP_TOKEN1 set=${T1_SET} LOOP_TOKEN set=${T0_SET} token type=${ttype} scopes=[${scopes:-none}]"
             owner=$(python3 -c 'import json;print(json.load(open("/tmp/u.json")).get("login","-"))' 2>/dev/null || echo -)
             nprivate=$(curl -s -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/user/repos?per_page=100&visibility=private" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(len(d) if isinstance(d,list) else "err")' 2>/dev/null || echo err)
             echo "$REPO: BLOCKED - clone failed (LOOP_TOKEN set=${LOOP_TOKEN_SET}, repo API HTTP ${code}, token user HTTP ${ucode} as ${owner}, private repos visible ${nprivate})"; echo "ok=no" >> "$GITHUB_OUTPUT"
