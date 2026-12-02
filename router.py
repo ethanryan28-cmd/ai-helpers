@@ -54,8 +54,9 @@ SUBS = {
                 "openrouter": [r"deepseek", r"reasoning", r"nemotron-3-ultra", r"nemotron", r"gemma-4-31b"],
                 "groq": [r"qwen", r"gpt-oss-120b", r"gpt-oss-20b"], "cerebras": [r"qwen", r"gpt-oss-120b", r"llama"]},
 }
-OLLAMA_MODELS = {"builder": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
-                 "drafter": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
+# 2 Dec 2026: PC has an RTX 3070 (8 GB VRAM). 7-8b Q4 models fit fully on the GPU; 14b+ spills to CPU and crawls.
+OLLAMA_MODELS = {"builder": ["qwen2.5-coder:7b", "qwen3:8b"],
+                 "drafter": ["qwen3:8b", "qwen2.5-coder:7b"],
                  "checker": ["huihui_ai/deepseek-r1-abliterated:8b", "qwen2.5-coder:7b"]}
 CHAIN = ["groq", "gemini", "cerebras", "openrouter", "ollamacloud", "ollama"]
 
