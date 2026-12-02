@@ -6,3 +6,5 @@ usage.log
 __pycache__/
 *.out
 selftest-results.json
+hub/.token
+hub/jobs/
