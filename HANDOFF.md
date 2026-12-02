@@ -41,3 +41,11 @@ Claude reads `handoff/reports/` at the start of a session, verifies, then asks E
 - No AI marks HOKO orders fulfilled, changes prices, or bulk-relists. Ethan decides those.
 - No posting in Facebook groups from any account.
 - Keys live in Bitwarden and env vars only. Never print them.
+
+## Command center (fan-out)
+One project, many models at once: `python fanout.py --project <name> --tasks tasks.json`
+tasks.json = `[{"id":"t1","lane":"write|code|check|local","brief":"text or @file"}]`. Lanes run in parallel (default 4 workers):
+write -> Groq, code -> Gemini, check -> Gemini, local -> Ollama on the PC. Report lands in `handoff/reports/`; Claude Sonnet reviews only the non-PASS lines.
+
+## Local hardware (2 Dec 2026)
+RTX 3070, 8 GB VRAM. Local models: `qwen3:8b` (writing/summaries), `qwen2.5-coder:7b` (code). One model loaded at a time (8 GB). Do not pull 14b+ for routine work.
