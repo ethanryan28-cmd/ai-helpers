@@ -1,0 +1,43 @@
+# HANDOFF.md - every AI reads this first (Ethan, 2 Dec 2026)
+
+This repo is PUBLIC. Nothing private goes in it: no keys, no customer or client data, no pricing decisions. Reports hold repo names, statuses and counts only.
+
+## Who does what
+| AI | Where it runs | Use it for | Never for |
+|---|---|---|---|
+| Claude (Sonnet) | claude.ai / Claude Code | Reviews, applies changes, money/pricing/orders, anything the check flagged | Bulk drafting (costs Ethan usage) |
+| Claude (Opus/Fable) | same | Decisions, risky calls only | Routine work |
+| Groq / Gemini / OpenRouter :free | cloud, via `router.py` | Drafts, summaries, checks | Secrets, customer data, prices |
+| Ollama (qwen2.5-coder:7b, qwen3:8b) | Ethan's PC, `localhost:11434` | Private or unlimited drafting and code, no cloud | Speed (CPU is slow) |
+| LM Studio | Ethan's PC, `localhost:1234` (OpenAI-compatible, start its local server first) | Same as Ollama, backup runner | - |
+| Codex (ChatGPT login) | Ethan's PC | Coding when Claude is out of usage | - |
+| Hermes | Ethan's PC | Multi-agent runs; code-loop agent has NO GitHub token | Customer data via OpenRouter |
+| Discord `/ai` | Cloudflare Worker -> `ai-task.yml` | Ethan commands the free chain from his phone | - |
+
+## How any AI talks to the others
+1. Draft: `python ask.py --role draft --task <brief.txt> --out <draft.txt>`
+2. Check: `python ask.py --role check --task <draft.txt> --out <verdict.json>`
+3. Or both with one retry: `python gate.py --task <brief.txt> --out <draft.txt>`
+   - exit 0 clean, **exit 5 = failed twice, escalate to Claude Sonnet**, exit 2 blocked prompt, exit 3 helpers down, exit 4 bad args.
+   - On 2/3/5 the calling Claude does the work itself and notes `helpers skipped: <reason>`.
+4. Usage and cost (cost must be 0): `python usage_summary.py --hours 24`
+
+## Reporting back to Claude
+Write one file per run: `handoff/reports/<ai>-YYYYMMDD-HHMM.md` with:
+- `STATUS: OK | FAIL | NOT CHECKED`
+- what was done (one line each), failures with IDs/errors, what was NOT checked
+- last line `## COMPLETE`
+
+Claude reads `handoff/reports/` at the start of a session, verifies, then asks Ethan the decisions raised. Reports are claims, not proof: Claude re-checks before acting.
+
+## Local endpoints (PC only)
+- Ollama: `http://localhost:11434` (`/api/chat`, or `/v1/chat/completions`). Context set to 16k.
+- LM Studio: `http://localhost:1234/v1` once its local server is started.
+- `router.py` already falls back to local Ollama when the cloud chain is down.
+
+## Hard rules
+- Free models only. No paid Ollama Cloud, no Copilot credits.
+- Never send to a free model: keys, secrets, customer/client personal data, pricing.
+- No AI marks HOKO orders fulfilled, changes prices, or bulk-relists. Ethan decides those.
+- No posting in Facebook groups from any account.
+- Keys live in Bitwarden and env vars only. Never print them.
