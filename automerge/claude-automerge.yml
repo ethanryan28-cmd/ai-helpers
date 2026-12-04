@@ -1,0 +1,56 @@
+# Free stand-in for GitHub auto-merge (that needs a paid plan on private repos).
+# Merges Claude's own housekeeping PRs without Ethan. Logic lives in .github/scripts/automerge_gate.py
+# (read from the base branch, never from the PR). Two lanes, both need branch claude/*, same-repo head,
+# author = this account or a bot, no workflow/secret/permission file changed:
+#   QUEUE   - the one changed file is QUEUE.md (22 Nov 2026 rule, unchanged, no check requirement).
+#   TOOLING - every changed file is under tools/ai-loop/ or is QUEUE.md, and every check on the head
+#             commit has passed (added 28 Nov 2026, Ethan decision). Waits up to 10 min for checks.
+# Anything else (site code, workflows, prices, content, CLAUDE.md) still waits for Ethan.
+# Dry run: Actions > claude-automerge > Run workflow, tick dry_run. Prints decisions, merges nothing.
+name: claude-automerge
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    # QUEUE.md is NOT ignored here: merging QUEUE.md-only PRs is this job's whole purpose.
+    paths-ignore:
+      - PROPOSED.md
+      - NEEDS-ETHAN.md
+      - "LOOP*.md"
+      - INBOX.md
+      - PROJECTS.md
+      - "DIGEST*.md"
+      - VERIFY.md
+      - "reports/**"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print what would merge, merge nothing"
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  merge:
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.pull_request.head.ref, 'claude/') && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+      BASE: ${{ github.event.repository.default_branch }}
+      DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - name: Run the gate
+        run: |
+          gh api "repos/$REPO/contents/.github/scripts/automerge_gate.py?ref=$BASE" -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/gate.py"
+          args=("$REPO" --self-check merge --wait 600)
+          if [ -n "$PR" ]; then args+=("$PR"); else args+=(--all-open); fi
+          if [ "$DRY" = "true" ]; then args+=(--dry-run); fi
+          python3 "$RUNNER_TEMP/gate.py" "${args[@]}"
