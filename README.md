@@ -30,6 +30,15 @@ See `LOOP-BUILD-REPORT.md`.
 - Runs off the PC (Actions), so the loop no longer needs the laptop for Qwen/DeepSeek.
 - After merge: re-run `python rollout.py <repo> "<cron>" [node]` per repo so the vendored `tools/ai-loop/` and workflow pick up the provider and the `OLLAMA_API_KEY` secret.
 
+## Commander setup
+
+Ethan talks only to Claude Code.
+Claude Code directs the work.
+Codex handles coding via the `run_codex` MCP tool.
+Qwen handles copy and captions headlessly via `qwen -p`.
+Groq and Ollama provide backup.
+Claude Code checks all outputs.
+
 ## Discord + auto-seed (28 Nov 2026)
 - `/ai task:<text> [mode]` in Discord -> Cloudflare Worker (`worker/`, free tier, locked to Ethan's user ID) -> `ai-task.yml` -> `discord_task.py` runs the free-model chain (build for code-ish, draft otherwise, different-vendor check) and posts the answer back via the interaction followup. No bot token on the runtime path.
 - Setup (hands-only, once): see PR description. `discord-register.yml` registers the command from secret `DISCORD_BOT_TOKEN`.
