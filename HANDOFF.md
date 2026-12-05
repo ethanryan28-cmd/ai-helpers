@@ -1,18 +1,19 @@
-# HANDOFF.md - every AI reads this first (Ethan, 2 Dec 2026)
+# HANDOFF.md - every AI reads this first (Ethan, 5 Dec 2026)
 
 This repo is PUBLIC. Nothing private goes in it: no keys, no customer or client data, no pricing decisions. Reports hold repo names, statuses and counts only.
 
-## Who does what
-| AI | Where it runs | Use it for | Never for |
+## Who does what (updated 2026-12-05)
+
+Ethan talks to Claude Code only. Claude plans, checks and applies.
+
+| AI | Role | Use it for | Never for |
 |---|---|---|---|
-| Claude (Sonnet) | claude.ai / Claude Code | Reviews, applies changes, money/pricing/orders, anything the check flagged | Bulk drafting (costs Ethan usage) |
-| Claude (Opus/Fable) | same | Decisions, risky calls only | Routine work |
-| Groq / Gemini / OpenRouter :free | cloud, via `router.py` | Drafts, summaries, checks | Secrets, customer data, prices |
-| Ollama (qwen2.5-coder:7b, qwen3:8b) | Ethan's PC, `localhost:11434` | Private or unlimited drafting and code, no cloud | Speed (CPU is slow) |
-| LM Studio | Ethan's PC, `localhost:1234` (OpenAI-compatible, start its local server first) | Same as Ollama, backup runner | - |
-| Codex (ChatGPT login) | Ethan's PC | Coding when Claude is out of usage | - |
-| Hermes | Ethan's PC | Multi-agent runs; code-loop agent has NO GitHub token | Customer data via OpenRouter |
-| Discord `/ai` | Cloudflare Worker -> `ai-task.yml` | Ethan commands the free chain from his phone | - |
+| Claude Code (Sonnet) | **Commander and checker** | Plans, reviews, applies changes, pricing/orders/auth | Bulk drafting |
+| Codex MCP inside Claude Code | **Main workhorse** | Code, refactors, tests, long repo jobs | Payments, auth, migrations, secrets |
+| Qwen (`qwen -p`, headless) | **Bulk drafter** | Captions, descriptions, research write-ups | Prices, customer PII |
+| Hermes (Discord "Hermes HQ") | Phone remote | Ethan's phone commands → Hermes profiles | Customer data via cloud |
+| Groq via `ask.py` / local Ollama | Backup and private drafting | Drafts, checks, summaries | Secrets, customer data |
+| Codex (backup commander) | When Claude is capped | Same as Claude — reads AGENTS.md | — |
 
 ## How any AI talks to the others
 1. Draft: `python ask.py --role draft --task <brief.txt> --out <draft.txt>`
