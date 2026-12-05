@@ -37,7 +37,7 @@ NOT_CHAT = re.compile(r"whisper|orpheus|guard|tts|embed|vision-preview|safeguard
 WANTED = {
     "builder": ("gemini", "gemini-flash"),  # 21 Nov: Ollama Cloud is paid now; Gemini free tier builds, Groq etc. fall back
     "drafter": ("groq", "qwen/qwen3-32b"),
-    "checker": ("ollamacloud", "deepseek-v3.1:671b"),
+    "checker": ("gemini", "gemini-flash"),  # 2 Dec 2026: Ollama Cloud is paid -> checker moved to Gemini free tier
 }
 # Substitution preference (regexes, in order) when the wanted id is no longer live.
 SUBS = {
@@ -57,7 +57,10 @@ SUBS = {
 OLLAMA_MODELS = {"builder": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
                  "drafter": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
                  "checker": ["huihui_ai/deepseek-r1-abliterated:8b", "qwen2.5-coder:7b"]}
-CHAIN = ["groq", "gemini", "cerebras", "openrouter", "ollamacloud", "ollama"]
+CHAIN = ["groq", "gemini", "cerebras", "openrouter", "ollama"]
+# Ollama Cloud needs paid credits (Ethan 21 Nov 2026) - opt-in only.
+if os.environ.get("ROUTER_ENABLE_OLLAMACLOUD") == "1":
+    CHAIN.insert(-1, "ollamacloud")
 
 
 class HttpFail(Exception):
