@@ -2,6 +2,18 @@
 
 Goal: Ethan talks to Claude Code only. Claude commands, Codex does code, Qwen drafts copy, Groq/Ollama back them up. Claude checks everything before applying. Every repo's CLAUDE.md points here. Every Claude Code run follows it.
 
+## 0. Who does what (this table wins if anything below disagrees)
+| Work | Who | How |
+|---|---|---|
+| Plan, check, apply, commit | Claude Code | - |
+| Code, repo work, long jobs | Codex | `codex` MCP tool / `codex-coder` subagent (Windows PC). In cloud runs with no Codex: Claude does it. |
+| Captions, copy, docs, research write-ups | Qwen on Groq | `qwen-draft.cmd -p "<brief>"` / `qwen-drafter` subagent (Windows PC) |
+| Backup drafter / checker, and all cloud runs | Groq/OpenRouter free | `ask.py --role draft|check` (sections 1-5 below) |
+| Private store/ops text | Local Ollama qwen3:8b | Hermes #hoko-ops |
+| Phone remote | Hermes | Discord "Hermes HQ" |
+
+On the PC use the Codex/Qwen route first and fall back to `ask.py` only if it fails. In cloud runs `ask.py` is the route.
+
 **Removed 2026-12-05:** hub-loop workflow (0 successful runs 21 Nov–3 Dec), Discord `/ai` command (Cloudflare Worker → ai-task.yml), `.ai-router` local process. All disabled/renamed, not deleted.
 
 ## 1. Start of every run — smoke test
@@ -16,7 +28,7 @@ Put ONE line at the top of the run report:
 
 If DOWN, do everything yourself and carry on. The digest reports it.
 
-## 2. Default routing (no [helper] tag needed)
+## 2. Default routing for ask.py (cloud runs, or PC fallback)
 | Work | Who drafts | Who checks | Claude does |
 |---|---|---|---|
 | Docs, READMEs, runbook text, report prose, PROPOSED specs, test-case lists | `ask.py --role draft` | `ask.py --role check` | review + apply |
