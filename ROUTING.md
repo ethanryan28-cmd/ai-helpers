@@ -1,6 +1,8 @@
-# ROUTING.md — which AI does what (Ethan, 18–20 Nov 2026)
+# ROUTING.md — which AI does what (Ethan, updated 2026-12-05)
 
-Goal: free AIs (Groq, OpenRouter :free) do the heavy lifting; Claude directs, checks and applies. This saves Ethan's Claude tokens. Every repo's CLAUDE.md points here. Every Claude Code run (nightly loops, HOKO daily ops, chat sessions) follows it.
+Goal: Ethan talks to Claude Code only. Claude commands, Codex does code, Qwen drafts copy, Groq/Ollama back them up. Claude checks everything before applying. Every repo's CLAUDE.md points here. Every Claude Code run follows it.
+
+**Removed 2026-12-05:** hub-loop workflow (0 successful runs 21 Nov–3 Dec), Discord `/ai` command (Cloudflare Worker → ai-task.yml), `.ai-router` local process. All disabled/renamed, not deleted.
 
 ## 1. Start of every run — smoke test
 ```
