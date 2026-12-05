@@ -30,12 +30,11 @@ See `LOOP-BUILD-REPORT.md`.
 - Runs off the PC (Actions), so the loop no longer needs the laptop for Qwen/DeepSeek.
 - After merge: re-run `python rollout.py <repo> "<cron>" [node]` per repo so the vendored `tools/ai-loop/` and workflow pick up the provider and the `OLLAMA_API_KEY` secret.
 
-## Commander setup
+## Commander setup (updated)
 
-Ethan talks only to Claude Code.
-Claude Code directs the work.
+Claude Code is the commander.
 Codex handles coding via the `run_codex` MCP tool.
-Qwen handles copy and captions headlessly via `qwen -p`.
+Qwen handles copy headlessly via `qwen -p`.
 Groq and Ollama provide backup.
 Claude Code checks all outputs.
 
