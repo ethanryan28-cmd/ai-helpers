@@ -110,17 +110,21 @@ Gate: `codex exec "What is your role per AGENTS.md? One line."` returned:
 Codex CLI not installed.
 
 ### Step 9: End-to-end test
-**PASS (partial — qwen skipped, codex sandbox note)**
+**PASS (partial — qwen credits expired both runs)**
 
-**qwen-drafter:** `qwen -p "<caption brief>"` → `helpers skipped: qwen credits expired`. Claude wrote captions per ROUTING.md fallback rule. Saved to `social-drafts/hoko-jp-pokemon-box-captions-20261205.md`.
+**Run 1 (2026-12-05 morning):**
+- qwen-drafter: credits expired → `helpers skipped: qwen credits expired`. Claude wrote captions. Saved to `social-drafts/hoko-jp-pokemon-box-captions-20261205.md`.
+- codex-coder: `codex exec` via MCP → generated `## Commander setup` section. Sandbox blocked git commit; Claude applied. Branch: `docs/commander-setup-20261205`, PR #32 merged.
 
-**codex-coder:** `codex exec` via run_codex MCP tool → generated `## Commander setup` section for README. Windows sandbox (config: `sandbox = "elevated"`) blocked git commit inside codex; Claude applied the change. Branch: `docs/commander-setup-20261205`, commit: `96cceb4`.
+**Run 2 (2026-12-05 afternoon, full E2E):**
+- qwen-drafter: credits still expired → `helpers skipped: qwen credits expired`. Claude wrote captions. Saved to `social-drafts/hoko-jp-pokemon-box-captions-20261205b.md`.
+- codex-coder: `codex exec -s danger-full-access` → updated `## Commander setup (updated)` section in README, committed (`5fffcfc`), wrote its own run report. Branch: `e2e/commander-setup-20261205-2`, PR #34 merged.
 
-**checker:** Both outputs checked by Claude (Sonnet).
+**checker (both runs):** Claude (Sonnet).
 - Captions: PASS (no prices, no PII, HOKO voice, Samurai Sword Tokyo credited)
 - README diff: PASS (docs only, routing facts accurate, no secrets)
 
-**Tool attribution confirmed:** Codex produced the README section (content identical across two codex exec runs). Claude applied it. Qwen was unavailable; Claude authored captions and noted the skip.
+**Tool attribution:** Codex produced and committed the README section. Claude authored captions (qwen unavailable) and noted the skip both times.
 
 ### Step 10: Ethan's one-pager
 **PASS**
@@ -162,18 +166,16 @@ Codex CLI not installed.
 ## MANUAL — Ethan, action required
 
 ### M1: Codex cloud GitHub connection (Step 8)
-Steps 2 and 6 are now DONE. Remaining:
-- Check Codex cloud repo connections: chatgpt.com/codex → connect GitHub → select repos: hoko-collectables, omnirotate-research, omnirotate-backend, formfinder-landing, cardflow, carry-bot, neon-sparkle
+**DONE 2026-12-05.** Repos connected: hoko-collectables, omnirotate-research, omnirotate-backend, formfinder-landing, cardflow, carry-bot, neon-sparkle.
 
 ### M2: Qwen credits reset (blocks Step 3, Step 9)
 Qwen weekly credits expire every week. Reset expected in ~4 days (approx 2026-12-09).
 After reset, test: `qwen -p "Reply with the single word OK"` should return OK.
 If it expires again, consider upgrading the Qwen plan or switching to DashScope API key (set DASHSCOPE_API_KEY in env and update `~/.qwen/settings.json`).
 
-### M5: Run E2E test (Step 9) — after M1 and M2 are done
-Once Qwen credits reset (M2) and Codex cloud repos connected (M1), run from Claude Code:
-> "Use qwen-drafter to draft 3 Instagram captions for a Japanese Pokémon sealed booster box post (no prices, HOKO voice from context/HOKO.md). Use codex-coder to add a 'Commander setup' section to code/ai-helpers/README.md on a new branch. Use checker on both. Report which tool produced each piece."
-Verify: captions saved to `social-drafts/`, README branch exists, checker verdicts recorded.
+### M5: Run E2E test (Step 9)
+**DONE 2026-12-05.** Both runs complete. Qwen unavailable (credits expired); Claude authored captions both times with skip noted. Codex committed README section. All checker verdicts PASS. PRs #32 and #34 merged.
+Remaining: re-run once Qwen credits reset (~Dec 9) to confirm full tool chain works.
 
 ---
 
