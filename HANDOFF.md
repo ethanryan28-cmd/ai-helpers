@@ -2,7 +2,9 @@
 
 This repo is PUBLIC. Nothing private goes in it: no keys, no customer or client data, no pricing decisions. Reports hold repo names, statuses and counts only.
 
-## Who does what (updated 2026-12-05)
+## Who does what (updated 2026-12-12)
+
+Full how-to on the PC: Ethan's Obsidian vault, `05 AI/HOW-TO-USE.md`; run reports go to the vault's `05 AI/Runs/`. Hermes Discord, Ashtra and Start AI.cmd are retired as front ends. Qwen = local only (no Qwen subscription route).
 
 Ethan talks to Claude Code only. Claude plans, checks and applies.
 
@@ -10,8 +12,7 @@ Ethan talks to Claude Code only. Claude plans, checks and applies.
 |---|---|---|---|
 | Claude Code (Sonnet) | **Commander and checker** | Plans, reviews, applies changes, pricing/orders/auth | Bulk drafting |
 | Codex MCP inside Claude Code | **Main workhorse** | Code, refactors, tests, long repo jobs | Payments, auth, migrations, secrets |
-| Qwen (`qwen -p`, headless) | **Bulk drafter** | Captions, descriptions, research write-ups | Prices, customer PII |
-| Hermes (Discord "Hermes HQ") | Phone remote | Ethan's phone commands → Hermes profiles | Customer data via cloud |
+| Local Qwen (`qwen-draft.cmd -p`, qwen3:8b on the PC) | **Bulk drafter** | Captions, descriptions, research write-ups | Prices, customer PII |
 | Groq via `ask.py` / local Ollama | Backup and private drafting | Drafts, checks, summaries | Secrets, customer data |
 | Codex (backup commander) | When Claude is capped | Same as Claude — reads AGENTS.md | — |
 

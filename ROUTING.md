@@ -1,5 +1,7 @@
 # ROUTING.md — which AI does what (Ethan, updated 2026-12-05)
 
+**This file is for cloud runs (no PC): helpers = ask.py (Groq/OpenRouter). On the PC, drafts go to local Qwen (`qwen-draft.cmd`) and code to Codex (`run_codex`) — see hermes-workspace/HOW-TO-USE.md.**
+
 Goal: Ethan talks to Claude Code only. Claude commands, Codex does code, Qwen drafts copy, Groq/Ollama back them up. Claude checks everything before applying. Every repo's CLAUDE.md points here. Every Claude Code run follows it.
 
 **Removed 2026-12-05:** hub-loop workflow (0 successful runs 21 Nov–3 Dec), Discord `/ai` command (Cloudflare Worker → ai-task.yml), `.ai-router` local process. All disabled/renamed, not deleted.
