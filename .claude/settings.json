@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "lean-mods": {
+      "source": {
+        "source": "github",
+        "repo": "ethanryan28-cmd/lean-mods"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "lean-mods@lean-mods": true
+  }
+}
