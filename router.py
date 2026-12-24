@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""router.py - role -> model router with a fallback chain. Stdlib only. Keys from env only, never printed.
+"""router.py - role -> model router with a fallback chain. Stdlib only. Keys from existing environment or Hermes settings in free-only worker mode, never printed.
 
 Roles: builder, drafter, checker.  Each role has a WANTED primary model (provider, id).
 Every id is checked against the provider's LIVE model list first; if it is gone, the closest free
@@ -81,9 +81,41 @@ class HttpFail(Exception):
         self.status, self.retry_after, self.daily = status, retry_after, daily
 
 
+def _hermes_key(name):
+    """Read only the requested provider key in place, never export or copy settings.
+
+    This fallback is limited to the existing Hermes worker's free-cloud mode.
+    The settings file location matches the worker's existing Discord configuration.
+    """
+    if local_only() or os.environ.get("ROUTER_FREE_CLOUD_ONLY") != "1":
+        return ""
+    if name not in {"OPENROUTER_API_KEY", "GROQ_API_KEY"}:
+        return ""
+    if name == "GROQ_API_KEY" and os.environ.get("ROUTER_GROQ_FREE_CONFIRMED") != "1":
+        return ""
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        return ""
+    try:
+        with open(os.path.join(root, "hermes", ".env"), encoding="utf-8-sig") as f:
+            for line in f:
+                n, sep, v = line.strip().partition("=")
+                if sep and n.strip() == name:
+                    v = v.strip()
+                    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                        v = v[1:-1]
+                    return v if v and not any(c.isspace() for c in v) else ""
+    except (OSError, UnicodeError):
+        pass
+    return ""
+
+
 def getkey(name):
-    """Windows User env (registry) first so stale terminals work; ROUTER_PROCESS_ENV_ONLY=1 / ASK_PROCESS_ENV_ONLY=1 skips it."""
-    if os.environ.get("ROUTER_PROCESS_ENV_ONLY") != "1" and os.environ.get("ASK_PROCESS_ENV_ONLY") != "1":
+    """Existing user/process env first; then the exact existing Hermes settings file."""
+    if local_only():
+        return ""
+    process_only = os.environ.get("ROUTER_PROCESS_ENV_ONLY") == "1" or os.environ.get("ASK_PROCESS_ENV_ONLY") == "1"
+    if not process_only:
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
@@ -92,7 +124,7 @@ def getkey(name):
                     return str(v).strip()
         except Exception:
             pass
-    return os.environ.get(name, "").strip()
+    return os.environ.get(name, "").strip() or ("" if process_only else _hermes_key(name))
 
 
 def http(url, key=None, body=None, timeout=120):
@@ -102,10 +134,11 @@ def http(url, key=None, body=None, timeout=120):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, headers=h, method="POST" if data else "GET")
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()) if url.startswith(OLLAMA + "/") else None
-        if local_only() and opener is None:
+        is_local = url.startswith(OLLAMA + "/")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()) if is_local else urllib.request.build_opener(NoRedirect())
+        if local_only() and not is_local:
             raise RuntimeError("cloud requests forbidden in local-only mode")
-        with (opener.open(req, timeout=timeout) if opener else urllib.request.urlopen(req, timeout=timeout)) as r:
+        with opener.open(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         ra = None
