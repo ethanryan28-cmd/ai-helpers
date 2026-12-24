@@ -13,7 +13,7 @@ check -> Groq first (a chat model from a different vendor than the draft model, 
          Only if every Groq check model fails (or GROQ_API_KEY is missing) does it fall back to
          OpenRouter, ids ending ":free" only (pricing must be 0), different vendor than the
          draft model, DeepSeek/Qwen preferred; never openrouter/auto. If no :free model works,
-         falls back to local Ollama qwen2.5-coder:7b. Paid models are never called.
+         falls back to local Ollama qwen3:8b. Paid models are never called.
 Check output: {"verdict": "PASS|FAIL", "issues": [...]}
 Text in/out only. Keys come from env only and are never printed.
 Exit codes: 0 ok, 2 blocked prompt (sensitive), 3 hard fail (no free model, or keys missing), 4 bad args.
@@ -30,13 +30,7 @@ LOG = os.path.join(HERE, "usage.log")
 GROQ = "https://api.groq.com/openai/v1"
 OR = "https://openrouter.ai/api/v1"
 OLLAMA = "http://localhost:11434/api/chat"
-LOCAL_MODEL = "qwen2.5-coder:7b"
 GROQ_DRAFT = "openai/gpt-oss-120b"
-# speed order for Groq fallback (smaller/faster first); must exist in live /models
-GROQ_FAST = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-safeguard-20b", "allam-2-7b"]
-# check role on Groq: preferred order (different vendor than the draft model is enforced separately)
-GROQ_CHECK = ["qwen/qwen3.8-27b", "allam-2-7b"]
-GROQ_CHECK_TRIES = 3
 NOT_CHAT = re.compile(r"whisper|orpheus|guard|tts|embed|vision-preview", re.I)
 PREFER = [re.compile(p, re.I) for p in (r"^deepseek/", r"^qwen/", r"^google/", r"^nvidia/", r"^cohere/")]
 
@@ -132,20 +126,6 @@ def chat_openai(base, key, model, system, user, provider, role, max_tokens=4000)
     u = r.get("usage") or {}
     cost = float(u.get("cost", 0) or 0)
     log(role, model, provider, t0, u, cost)
-    return text
-
-
-def chat_local(system, user, role):
-    t0 = time.time()
-    r = http(OLLAMA, None, {"model": LOCAL_MODEL, "stream": False, "options": {"temperature": 0.2},
-                            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
-             timeout=600)
-    text = (r.get("message", {}).get("content") or "").strip()
-    if not text:
-        raise RuntimeError("empty local reply")
-    u = {"prompt_tokens": r.get("prompt_eval_count", 0), "completion_tokens": r.get("eval_count", 0)}
-    u["total_tokens"] = u["prompt_tokens"] + u["completion_tokens"]
-    log(role, LOCAL_MODEL, "ollama-local", t0, u, 0)
     return text
 
 
@@ -370,7 +350,7 @@ def run_model(sysmsg, user, okey, gkey, vendor, parse=None):
 
 
 def do_check(task, okey, draft_model, gkey="", brief=None):
-    vendor = draft_model.split("/")[0]
+    vendor = draft_model.split(":", 1)[-1].split("/")[0] if draft_model else None
     if not brief:
         return run_model(CHECK_SYS, "Check this text:\n\n<<<\n" + ascii_punct(task) + "\n>>>", okey, gkey, vendor)
     user = "BRIEF:\n<<<\n" + ascii_punct(brief) + "\n>>>\n\nDRAFT:\n<<<\n" + ascii_punct(task) + "\n>>>"
@@ -416,7 +396,7 @@ def main():
     ap.add_argument("--task", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--brief", default=None, help="check role: original task file; enables strict brief-aware checking")
-    ap.add_argument("--draft-model", default="qwen/qwen3.8-27b", help="vendor of this model is excluded from check")
+    ap.add_argument("--draft-model", default="", help="actual draft model, if known; vendor is excluded from check")
     a = ap.parse_args()
     try:
         task = open(a.task, encoding="utf-8").read()
@@ -432,7 +412,7 @@ def main():
             sys.stderr.write(f"[ask] cannot read brief: {e}"+chr(10))
             sys.exit(4)
         guard(brief)
-    anykey = any(router.getkey(n) for n in router.KEYNAMES.values())
+    anykey = False if router.local_only() else any(router.getkey(n) for n in router.KEYNAMES.values())
     local_ok = os.environ.get("ASK_ALLOW_LOCAL") != "0" and not os.environ.get("GITHUB_ACTIONS")
     if not anykey and not local_ok:
         keys_missing()
@@ -442,6 +422,11 @@ def main():
         sys.stderr.write(f"[ask] {a.role} by {model}\n")
     else:
         model, res = do_check(task, None, a.draft_model, "", brief)
+        # A local review may be useful, but cannot be represented as an
+        # independent second model when the draft provider is unknown or local.
+        if router.local_only() or "ollama:" in model or not a.draft_model:
+            res["independent_review"] = False
+            res["review_note"] = "Self-check or draft model unknown; independent review not verified."
         open(a.out, "w", encoding="utf-8").write(json.dumps(res, indent=2) + "\n")
         sys.stderr.write(f"[ask] check by {model}: {res['verdict']}\n")
 
