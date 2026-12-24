@@ -87,6 +87,35 @@ class FallbackTests(unittest.TestCase):
                     self.assertEqual(r.getkey("OPENROUTER_API_KEY"), "")
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
+    def test_openrouter_proof_one_completion_zero_cost(self):
+        data = {"id":"gen-fixture", "choices":[{"message":{"content":"OK"}}], "usage":{"cost":0}}
+        with patch.object(r, "candidates", return_value=[("openrouter","example/code:free")]), patch.object(r,"getkey",return_value="fixture"), patch.object(r,"live_models",return_value=["example/code:free"]), patch.object(r,"http",return_value=data) as http, patch.object(r,"usage_log"):
+            self.assertEqual(r.prove_free_openrouter()["cost_source"], "response.usage.cost")
+            self.assertEqual(http.call_count, 1)
+            body = http.call_args.args[2]
+            self.assertEqual(body["provider"]["max_price"], {"prompt":0,"completion":0,"request":0,"image":0})
+            self.assertFalse(body["provider"]["allow_fallbacks"])
+            self.assertEqual(os.environ["ROUTER_GROQ_FREE_CONFIRMED"], "0")
+
+    def test_openrouter_missing_cost_is_not_zero(self):
+        data = {"choices":[{"message":{"content":"OK"}}], "usage":{}}
+        with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY":"0"}), patch.object(r,"getkey",return_value="fixture"), patch.object(r,"live_models",return_value=["example/code:free"]), patch.object(r,"http",return_value=data), patch.object(r,"usage_log") as log:
+            with self.assertRaises(SystemExit):
+                r._chat("openrouter","example/code:free","s","u",128,"builder",10)
+            log.assert_not_called()
+
+    def test_openrouter_nonzero_cost_hard_stops(self):
+        data = {"choices":[{"message":{"content":"OK"}}], "usage":{"cost":0.001}}
+        with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY":"0"}), patch.object(r,"getkey",return_value="fixture"), patch.object(r,"live_models",return_value=["example/code:free"]), patch.object(r,"http",return_value=data), patch.object(r,"usage_log"):
+            with self.assertRaises(SystemExit):
+                r._chat("openrouter","example/code:free","s","u",128,"builder",10)
+
+    def test_openrouter_unconfirmed_model_no_request(self):
+        with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY":"0"}), patch.object(r,"getkey",return_value="fixture"), patch.object(r,"live_models",return_value=[]), patch.object(r,"http") as http:
+            with self.assertRaisesRegex(RuntimeError,"refused"):
+                r._chat("openrouter","example/code:free","s","u",128,"builder",10)
+            http.assert_not_called()
+
     def test_ask_uses_router(self):
         with patch.object(r, "complete", return_value=("ollama", "qwen3:8b", "draft")):
             self.assertEqual(ask.do_draft("safe"), ("ollama:qwen3:8b", "draft"))
