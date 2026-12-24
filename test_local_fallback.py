@@ -59,12 +59,17 @@ class FallbackTests(unittest.TestCase):
         with patch.object(r, "candidates", return_value=cands), patch.object(r, "_chat", side_effect=[RuntimeError("capped"), "edited"]):
             self.assertEqual(r.complete("builder", "s", "u", max_models=2), ("ollama", "qwen3:8b", "edited"))
 
+    def test_unverified_groq_billing_is_skipped(self):
+        with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY": "0", "ROUTER_FREE_CLOUD_ONLY": "1"}), patch.object(r, "getkey", return_value="fixture"), patch.object(r, "live_models", return_value=["example/code:free"]) as models:
+            self.assertEqual(r.candidates("builder"), [("openrouter", "example/code:free")])
+            self.assertTrue(all(call.args[0] == "openrouter" for call in models.call_args_list))
+
     def test_ask_uses_router(self):
         with patch.object(r, "complete", return_value=("ollama", "qwen3:8b", "draft")):
             self.assertEqual(ask.do_draft("safe"), ("ollama:qwen3:8b", "draft"))
 
     def test_free_cloud_provider_restriction_and_zero_pricing(self):
-        with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY": "0", "ROUTER_FREE_CLOUD_ONLY": "1"}), patch.object(r, "getkey", return_value="fixture"), patch.object(r, "live_models", side_effect=lambda prov, _: ["openai/gpt-oss-20b"] if prov=="groq" else ["example/code:free"]):
+        with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY": "0", "ROUTER_FREE_CLOUD_ONLY": "1", "ROUTER_GROQ_FREE_CONFIRMED": "1"}), patch.object(r, "getkey", return_value="fixture"), patch.object(r, "live_models", side_effect=lambda prov, _: ["openai/gpt-oss-20b"] if prov=="groq" else ["example/code:free"]):
             self.assertEqual(r.candidates("builder"), [("openrouter", "example/code:free"), ("groq", "openai/gpt-oss-20b")])
         r._LIVE.clear()
         data = {"data": [{"id": "example/code:free", "pricing": {"prompt": "0", "completion": "0"}}, {"id": "example/no-price:free"}, {"id": "example/paid:free", "pricing": {"prompt": "0", "completion": "0.1"}}]}
