@@ -1,5 +1,7 @@
 import os
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import ask
@@ -63,6 +65,27 @@ class FallbackTests(unittest.TestCase):
         with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY": "0", "ROUTER_FREE_CLOUD_ONLY": "1"}), patch.object(r, "getkey", return_value="fixture"), patch.object(r, "live_models", return_value=["example/code:free"]) as models:
             self.assertEqual(r.candidates("builder"), [("openrouter", "example/code:free")])
             self.assertTrue(all(call.args[0] == "openrouter" for call in models.call_args_list))
+
+    def test_hermes_settings_read_in_place_only_for_free_cloud(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "hermes" / ".env"
+            path.parent.mkdir()
+            original = 'OPENROUTER_API_KEY="fixture-or"\nGROQ_API_KEY=fixture-groq\nDISCORD_BOT_TOKEN=unrelated-fixture\n'
+            path.write_text(original, encoding="utf-8")
+            with patch.dict(os.environ, {"LOCALAPPDATA": root, "ROUTER_LOCAL_ONLY": "0", "ROUTER_FREE_CLOUD_ONLY": "1"}):
+                self.assertEqual(r.getkey("OPENROUTER_API_KEY"), "fixture-or")
+                self.assertEqual(r.getkey("GROQ_API_KEY"), "")
+                self.assertEqual(r.getkey("DISCORD_BOT_TOKEN"), "")
+                self.assertNotIn("OPENROUTER_API_KEY", os.environ)
+                with patch.dict(os.environ, {"ROUTER_GROQ_FREE_CONFIRMED": "1"}):
+                    self.assertEqual(r.getkey("GROQ_API_KEY"), "fixture-groq")
+                with patch.dict(os.environ, {"ROUTER_PROCESS_ENV_ONLY": "1"}):
+                    self.assertEqual(r.getkey("OPENROUTER_API_KEY"), "")
+                with patch.dict(os.environ, {"ROUTER_LOCAL_ONLY": "1"}), patch("builtins.open", side_effect=AssertionError("opened settings")):
+                    self.assertEqual(r.getkey("OPENROUTER_API_KEY"), "")
+                with patch.dict(os.environ, {"ROUTER_FREE_CLOUD_ONLY": "0"}):
+                    self.assertEqual(r.getkey("OPENROUTER_API_KEY"), "")
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_ask_uses_router(self):
         with patch.object(r, "complete", return_value=("ollama", "qwen3:8b", "draft")):
