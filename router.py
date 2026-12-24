@@ -28,7 +28,21 @@ URLS = {"groq": "https://api.groq.com/openai/v1", "cerebras": "https://api.cereb
 KEYNAMES = {"groq": "GROQ_API_KEY", "cerebras": "CEREBRAS_API_KEY", "openrouter": "OPENROUTER_API_KEY",
             "ollamacloud": "OLLAMA_API_KEY", "gemini": "GEMINI_API_KEY"}
 OLLAMA_CLOUD_TAGS = "https://ollama.com/api/tags"  # live catalog; direct cloud ids need no pull
-OLLAMA = "http://localhost:11434"
+OLLAMA = "http://127.0.0.1:11434"
+LOCAL_CONTEXT = 4096
+LOCAL_OUTPUT = 1024
+LOCAL_INPUT_BYTES = 6000  # conservative preflight, not an exact tokenizer
+FORBIDDEN_MODEL = re.compile(r"qwen3[.]8[-:]27b", re.I)
+
+
+def local_only():
+    return os.environ.get("ROUTER_LOCAL_ONLY") == "1"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 NOT_CHAT = re.compile(r"whisper|orpheus|guard|tts|embed|vision-preview|safeguard|allam", re.I)
 
 # What Ethan asked for -> what we try first. WANTED ids are checked against live lists.
@@ -44,7 +58,7 @@ SUBS = {
     "builder": {"gemini": [r"gemini-[\d.]+-flash(?!-lite)", r"flash"],
                 "ollamacloud": [r"qwen3-coder", r"qwen.*coder|coder", r"qwen", r"gpt-oss:120b"],
                 "openrouter": [r"coder|code", r"nemotron-3-ultra", r"nemotron", r"gemma-4-31b", r"gemma"],
-                "groq": [r"gpt-oss-120b", r"qwen"], "cerebras": [r"gpt-oss-120b", r"qwen", r"llama"]},
+                "groq": [r"gpt-oss-120b", r"qwen", r"gpt-oss-20b"], "cerebras": [r"gpt-oss-120b", r"qwen", r"llama"]},
     "drafter": {"gemini": [r"flash-lite", r"flash"],
                 "ollamacloud": [r"qwen3(?!-coder)", r"gpt-oss:120b", r"gpt-oss"],
                 "groq": [r"qwen", r"gpt-oss-120b", r"gpt-oss-20b"], "cerebras": [r"qwen", r"gpt-oss-120b", r"llama"],
@@ -88,7 +102,10 @@ def http(url, key=None, body=None, timeout=120):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, headers=h, method="POST" if data else "GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()) if url.startswith(OLLAMA + "/") else None
+        if local_only() and opener is None:
+            raise RuntimeError("cloud requests forbidden in local-only mode")
+        with (opener.open(req, timeout=timeout) if opener else urllib.request.urlopen(req, timeout=timeout)) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         ra = None
@@ -159,11 +176,15 @@ def live_models(provider, key):
     out = []
     for m in data:
         mid = m["id"].removeprefix("models/")
-        if NOT_CHAT.search(mid):
+        if NOT_CHAT.search(mid) or FORBIDDEN_MODEL.search(mid):
             continue
         if provider == "openrouter":
             p = m.get("pricing") or {}
-            free = all(float(p.get(k, 0) or 0) == 0 for k in ("prompt", "completion", "request"))
+            try:
+                free = all(k in p and p[k] is not None and float(p[k]) == 0 for k in ("prompt", "completion"))
+                free = free and all(float(p.get(k, 0) or 0) == 0 for k in ("request", "image", "web_search", "internal_reasoning"))
+            except (ValueError, TypeError):
+                free = False
             mods = (m.get("architecture") or {}).get("output_modalities") or ["text"]
             if not mid.endswith(":free") or not free or mid.startswith("openrouter/") or "text" not in mods:
                 continue
@@ -189,8 +210,12 @@ def candidates(role, exclude_vendor=None):
     """Ordered [(provider, model)] for a role, honouring the chain and logging skips/swaps."""
     wp, wid = WANTED[role]
     order = [wp] + [p for p in CHAIN if p != wp]
-    if os.environ.get("ROUTER_LOCAL_ONLY") == "1":
+    if local_only():
         order = ["ollama"]
+        note("cloud providers skipped: local-only mode")
+    elif os.environ.get("ROUTER_FREE_CLOUD_ONLY") == "1":
+        order = ["openrouter", "groq"]
+        note("only OpenRouter zero-price models and existing Groq free tier are eligible")
     out, seen = [], set()
     for prov in order:
         if prov == "ollama":
@@ -212,7 +237,7 @@ def candidates(role, exclude_vendor=None):
             continue
         key = getkey(KEYNAMES[prov])
         if not key:
-            if prov in ("cerebras", "ollamacloud", "gemini"):
+            if prov in KEYNAMES:
                 swap_log(f"role={role} {prov} SKIPPED: {KEYNAMES[prov]} not set")
                 note(f"{prov} skipped: {KEYNAMES[prov]} not set")
             continue
@@ -231,7 +256,7 @@ def candidates(role, exclude_vendor=None):
         if prov == "openrouter":  # a couple of other free models as last resort
             picks += [m for m in live if m not in picks][:2]
         for m in picks[:3]:
-            if exclude_vendor and m.split("/")[0].lower() == exclude_vendor.lower() and len(picks) > 1:
+            if exclude_vendor and m.split("/")[0].lower() == exclude_vendor.lower():
                 continue
             if (prov, m) not in seen:
                 seen.add((prov, m))
@@ -242,8 +267,17 @@ def candidates(role, exclude_vendor=None):
 def _chat(provider, model, system, user, max_tokens, role, timeout):
     t0 = time.time()
     if provider == "ollama":
-        r = http(OLLAMA + "/api/chat", None, {"model": model, "stream": False, "options": {"temperature": 0.2},
+        if model != "qwen3:8b":
+            raise RuntimeError("unapproved local model")
+        if len((system + user).encode("utf-8")) > LOCAL_INPUT_BYTES:
+            raise RuntimeError("local input too large; split into smaller steps")
+        r = http(OLLAMA + "/api/chat", None, {"model": model, "stream": False, "think": False,
+                 "options": {"temperature": 0.2, "num_ctx": LOCAL_CONTEXT, "num_predict": min(max_tokens, LOCAL_OUTPUT)},
                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}, timeout=600)
+        if r.get("remote_host") or r.get("remote_model") or r.get("model") != model:
+            raise RuntimeError("unexpected or remote Ollama model")
+        if r.get("done_reason") == "length":
+            raise RuntimeError("local output truncated; split into smaller steps")
         text = (r.get("message", {}).get("content") or "")
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
         if not text:
@@ -251,6 +285,8 @@ def _chat(provider, model, system, user, max_tokens, role, timeout):
         n = r.get("prompt_eval_count", 0), r.get("eval_count", 0)
         usage_log(role, "ollama-local", model, t0, {"prompt_tokens": n[0], "completion_tokens": n[1], "total_tokens": sum(n)}, 0)
         return text
+    if local_only() or FORBIDDEN_MODEL.search(model):
+        raise RuntimeError("cloud or oversized model forbidden")
     key = getkey(KEYNAMES[provider])
     body = {"model": model, "temperature": 0.2, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
@@ -269,6 +305,11 @@ def complete(role, system, user, max_tokens=2048, timeout=90, exclude_vendor=Non
     Returns (provider, model, text_or_parsed). Raises RuntimeError when every step failed."""
     last = None
     cands = candidates(role, exclude_vendor)
+    # Reserve one attempt for the local fallback even if earlier providers
+    # supply more candidates than max_models.
+    local = [c for c in cands if c[0] == "ollama"]
+    cloud = [c for c in cands if c[0] != "ollama"]
+    cands = cloud[:max(0, max_models - len(local))] + local[:max_models]
     tried = 0
     for prov, model in cands:
         if prov in _DEAD:
