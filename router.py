@@ -214,8 +214,12 @@ def candidates(role, exclude_vendor=None):
         order = ["ollama"]
         note("cloud providers skipped: local-only mode")
     elif os.environ.get("ROUTER_FREE_CLOUD_ONLY") == "1":
-        order = ["openrouter", "groq"]
-        note("only OpenRouter zero-price models and existing Groq free tier are eligible")
+        order = ["openrouter"]
+        if os.environ.get("ROUTER_GROQ_FREE_CONFIRMED") == "1":
+            order.append("groq")
+        else:
+            note("Groq skipped: free-tier billing not verified")
+        note("only OpenRouter zero-price models and verified Groq free tier are eligible")
     out, seen = [], set()
     for prov in order:
         if prov == "ollama":
