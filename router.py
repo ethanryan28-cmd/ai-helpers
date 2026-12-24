@@ -15,7 +15,7 @@ Paid models are never called. Cost > 0 is a hard fail (exit 3).
   provider, model, text = complete("drafter", system, user)
   aider_model("builder")   # -> litellm model string + env for aider
 """
-import json, os, re, sys, time, urllib.request, urllib.error
+import json, math, os, re, sys, time, urllib.request, urllib.error
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -301,7 +301,7 @@ def candidates(role, exclude_vendor=None):
     return out
 
 
-def _chat(provider, model, system, user, max_tokens, role, timeout):
+def _chat(provider, model, system, user, max_tokens, role, timeout, proof=None):
     t0 = time.time()
     if provider == "ollama":
         if model != "qwen3:8b":
@@ -327,13 +327,42 @@ def _chat(provider, model, system, user, max_tokens, role, timeout):
     key = getkey(KEYNAMES[provider])
     body = {"model": model, "temperature": 0.2, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if provider == "openrouter":
+        if not key or not model.endswith(":free") or model not in live_models(provider, key):
+            raise RuntimeError("OpenRouter request refused: no confirmed zero-price :free model")
+        # Filter at the provider as well as against the zero-price model catalog.
+        # https://openrouter.ai/docs/guides/routing/provider-selection
+        body["provider"] = {"max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0},
+                            "allow_fallbacks": False}
     r = http(URLS[provider] + "/chat/completions", key, body, timeout=timeout)
+    u = r.get("usage") or {}
+    if provider == "openrouter":
+        # Never mistake a missing usage.cost for zero. The provider response is the proof.
+        try:
+            raw_cost = u["cost"]
+            if raw_cost is None or isinstance(raw_cost, bool):
+                raise ValueError("missing cost")
+            cost = float(raw_cost)
+            if not math.isfinite(cost) or cost < 0:
+                raise ValueError("invalid cost")
+        except (KeyError, ValueError, TypeError, OverflowError):
+            note("OpenRouter cost unverified; STOP. No zero-cost proof.")
+            raise SystemExit(3) from None
+        usage_log(role, provider, model, t0, u, cost, "provider-reported")
+        if cost != 0:
+            raise SystemExit(3)
+        if proof is not None:
+            proof.update(provider=provider, model=model, cost=cost,
+                         cost_source="response.usage.cost")
+            ident = r.get("id")
+            if isinstance(ident, str) and re.fullmatch(r"gen-[A-Za-z0-9_-]{1,100}", ident):
+                proof["generation_id"] = ident
+    else:
+        usage_log(role, provider, model, t0, u, float(u.get("cost", 0) or 0))
     text = (r["choices"][0]["message"].get("content") or "").strip()
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     if not text:
         raise RuntimeError("empty reply")
-    u = r.get("usage") or {}
-    usage_log(role, provider, model, t0, u, float(u.get("cost", 0) or 0))
     return text
 
 
@@ -395,7 +424,34 @@ def aider_model(role="builder"):
     raise RuntimeError(f"router: no model answered for aider role={role}")
 
 
+def prove_free_openrouter():
+    """One real completion, only an exact zero-price :free model, no other AI.
+
+    Credentials stay in the same existing local settings source. Output is
+    structured proof only; never print a key or a raw provider response.
+    """
+    os.environ.update(ROUTER_LOCAL_ONLY="0", ROUTER_FREE_CLOUD_ONLY="1",
+                      ROUTER_ALLOW_LOCAL="0", ROUTER_GROQ_FREE_CONFIRMED="0")
+    candidates_free = candidates("builder")
+    if not candidates_free or any(p != "openrouter" or not m.endswith(":free") for p, m in candidates_free):
+        raise RuntimeError("no eligible OpenRouter free model; no completion sent")
+    provider, model = candidates_free[0]
+    proof = {}
+    reply = _chat(provider, model, "Reply exactly OK.", "OK", 128, "free-proof", 90, proof=proof)
+    if proof.get("cost_source") != "response.usage.cost" or proof.get("cost") != 0 or reply.strip() != "OK":
+        raise RuntimeError("free proof failed: expected an OK reply and provider-reported cost 0")
+    proof["result"] = "PASS"
+    return proof
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--prove-free-openrouter":
+        try:
+            print(json.dumps(prove_free_openrouter()))
+        except Exception as e:
+            note("free proof failed: " + type(e).__name__)
+            sys.exit(2)
+        sys.exit(0)
     role = sys.argv[1] if len(sys.argv) > 1 else "drafter"
     for c in candidates(role):
         print(role, *c)
