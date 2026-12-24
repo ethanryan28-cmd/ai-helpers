@@ -54,9 +54,7 @@ SUBS = {
                 "openrouter": [r"deepseek", r"reasoning", r"nemotron-3-ultra", r"nemotron", r"gemma-4-31b"],
                 "groq": [r"qwen", r"gpt-oss-120b", r"gpt-oss-20b"], "cerebras": [r"qwen", r"gpt-oss-120b", r"llama"]},
 }
-OLLAMA_MODELS = {"builder": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
-                 "drafter": ["qwen2.5-coder:7b", "huihui_ai/deepseek-r1-abliterated:8b"],
-                 "checker": ["huihui_ai/deepseek-r1-abliterated:8b", "qwen2.5-coder:7b"]}
+OLLAMA_MODELS = {role: ["qwen3:8b"] for role in WANTED}
 CHAIN = ["groq", "gemini", "cerebras", "openrouter", "ollama"]
 # Ollama Cloud needs paid credits (Ethan 21 Nov 2026) - opt-in only.
 if os.environ.get("ROUTER_ENABLE_OLLAMACLOUD") == "1":
@@ -191,13 +189,25 @@ def candidates(role, exclude_vendor=None):
     """Ordered [(provider, model)] for a role, honouring the chain and logging skips/swaps."""
     wp, wid = WANTED[role]
     order = [wp] + [p for p in CHAIN if p != wp]
+    if os.environ.get("ROUTER_LOCAL_ONLY") == "1":
+        order = ["ollama"]
     out, seen = [], set()
     for prov in order:
         if prov == "ollama":
             if os.environ.get("GITHUB_ACTIONS") or os.environ.get("ASK_ALLOW_LOCAL") == "0" \
                     or os.environ.get("ROUTER_ALLOW_LOCAL") == "0":
                 continue
+            try:
+                tags = http(OLLAMA + "/api/tags", timeout=4)["models"]
+                installed = {t.get("name") or t.get("model") for t in tags
+                             if not t.get("remote_host") and not t.get("remote_model")}
+            except Exception:
+                note("Local Ollama skipped: cannot read installed models")
+                continue
             for m in OLLAMA_MODELS[role]:
+                if m not in installed:
+                    note(f"Local Ollama skipped: {m} unavailable locally")
+                    continue
                 out.append(("ollama", m))
             continue
         key = getkey(KEYNAMES[prov])
