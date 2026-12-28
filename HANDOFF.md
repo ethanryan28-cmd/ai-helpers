@@ -2,18 +2,17 @@
 
 This repo is PUBLIC. Nothing private goes in it: no keys, no customer or client data, no pricing decisions. Reports hold repo names, statuses and counts only.
 
-## Who does what (updated 2026-12-05)
+## Who does what (updated 2026-12-28)
 
-Ethan talks to Claude Code only. Claude plans, checks and applies.
+Ethan starts jobs in Codex. Codex plans, builds and checks. Claude does the final check before anything goes live, plus the risky work listed below. If Codex is capped, Claude Code is the backup commander.
 
 | AI | Role | Use it for | Never for |
 |---|---|---|---|
-| Claude Code (Sonnet) | **Commander and checker** | Plans, reviews, applies changes, pricing/orders/auth | Bulk drafting |
-| Codex MCP inside Claude Code | **Main workhorse** | Code, refactors, tests, long repo jobs | Payments, auth, migrations, secrets |
+| Claude Code (Sonnet) | **Final checker and backup commander** | Shopify/Klaviyo changes, pricing, orders, payments, auth, migrations, secrets, last check before live | Bulk drafting, routine code, research |
+| Codex | **Default commander and main workhorse** | Planning, code, sites, research, refactors, tests, long repo jobs | Payments, auth, migrations, secrets, pricing, live store changes |
 | Qwen (`qwen -p`, headless) | **Bulk drafter** | Captions, descriptions, research write-ups | Prices, customer PII |
 | Hermes (Discord "Hermes HQ") | Phone remote | Ethan's phone commands → Hermes profiles | Customer data via cloud |
 | Groq via `ask.py` / local Ollama | Backup and private drafting | Drafts, checks, summaries | Secrets, customer data |
-| Codex (backup commander) | When Claude is capped | Same as Claude — reads AGENTS.md | — |
 
 ## How any AI talks to the others
 1. Draft: `python ask.py --role draft --task <brief.txt> --out <draft.txt>`

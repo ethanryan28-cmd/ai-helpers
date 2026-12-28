@@ -1,11 +1,12 @@
-# ROUTING.md — which AI does what (Ethan, updated 2026-12-05)
+# ROUTING.md — which AI does what (Ethan, updated 2026-12-28)
 
-Goal: Ethan talks to Claude Code only. Claude commands, Codex does code, Qwen drafts copy, Groq/Ollama back them up. Claude checks everything before applying. Every repo's CLAUDE.md points here. Every Claude Code run follows it.
+Goal: save Claude usage. Ethan starts jobs in Codex. Codex commands and does code, Qwen drafts copy, Groq/Ollama back them up. Claude is called only for the work in the "Claude only" row. If Codex is capped, Claude Code takes over as commander. Every repo's CLAUDE.md points here. Every Claude Code run follows it.
 
 ## 0. Who does what (this table wins if anything below disagrees)
 | Work | Who | How |
 |---|---|---|
-| Plan, check, apply, commit | Claude Code | - |
+| Plan, build, check, commit (default commander) | Codex | Ethan types the job in Codex |
+| Claude only: Shopify and Klaviyo changes, pricing, orders, payments, auth, migrations, secrets, final check before anything goes live | Claude Code | Short, scoped request with the diff or file; no full-repo reads |
 | Code, repo work, long jobs | Codex | `codex` MCP tool / `codex-coder` subagent (Windows PC). In cloud runs with no Codex: Claude does it. |
 | Captions, copy, docs, research write-ups | Qwen on Groq | `qwen-draft.cmd -p "<brief>"` / `qwen-drafter` subagent (Windows PC) |
 | Backup drafter / checker, and all cloud runs | Groq/OpenRouter free | `ask.py --role draft|check` (sections 1-5 below) |

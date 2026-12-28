@@ -32,7 +32,7 @@ See `LOOP-BUILD-REPORT.md`.
 
 ## Commander setup (updated)
 
-Claude Code is the commander.
+Codex is the default commander (28 Dec 2026). Claude Code is the final checker and backup commander.
 Codex handles coding via the `run_codex` MCP tool.
 Qwen handles copy headlessly via `qwen -p`.
 Groq and Ollama provide backup.
