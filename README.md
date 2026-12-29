@@ -42,3 +42,12 @@ Claude Code checks all outputs.
 - `/ai task:<text> [mode]` in Discord -> Cloudflare Worker (`worker/`, free tier, locked to Ethan's user ID) -> `ai-task.yml` -> `discord_task.py` runs the free-model chain (build for code-ish, draft otherwise, different-vendor check) and posts the answer back via the interaction followup. No bot token on the runtime path.
 - Setup (hands-only, once): see PR description. `discord-register.yml` registers the command from secret `DISCORD_BOT_TOKEN`.
 - `loop.py` auto-seed: when QUEUE.md has no usable `[loop]` task, the drafter proposes ONE docs/tests task (same hard limits, never repeats, at most once per ~20h per repo). Disable with env `LOOP_NO_SEED=1`. Re-run `rollout.py` per repo to vendor the new loop.py.
+
+## Poe (29 Dec 2026)
+- Provider `poe` in `router.py` (`https://api.poe.com/v1`, OpenAI-compatible), key from env `POE_API_KEY` (Windows User env on the PC, or a repo/Actions secret). No key = skipped, nothing changes.
+- Poe has no zero-price models: each call spends points from the key owner's Poe balance. So it sits LAST in the cloud chain (after Groq, Gemini, Cerebras, OpenRouter :free) and before local Ollama.
+- Guards: balance must be >= `POE_MIN_POINTS` (100), at most `POE_DAILY_CALLS` (25) calls per 24 h, only text models priced under `POE_MAX_PROMPT` / `POE_MAX_COMPLETION` per token (cheapest first; Opus/Pro/image bots excluded). A 402 (out of points) skips Poe for the run. It never buys points: keep Poe's add-on points auto top-up OFF.
+- Skipped in `ROUTER_LOCAL_ONLY=1`, `ROUTER_FREE_CLOUD_ONLY=1`, or `ROUTER_DISABLE_POE=1`.
+- Usage log rows show `provider: poe`, `cost: 0`, `note: poe-points` (points, not dollars).
+- Tests (offline, no key): `python -m unittest test_poe -v`.
+- Note: the Claude cloud sandbox can't reach api.poe.com, so Poe works on the PC and in GitHub Actions, not inside Claude cloud runs.

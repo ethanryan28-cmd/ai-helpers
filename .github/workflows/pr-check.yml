@@ -1,0 +1,19 @@
+name: pr-check
+# Offline checks on pull requests (public repo, so Actions minutes are free). No secrets, no network calls to models.
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Compile
+        run: python -m py_compile router.py ask.py gate.py loop.py digest.py usage_summary.py
+      - name: Offline router tests
+        run: python -m unittest discover -p 'test_*.py' -v

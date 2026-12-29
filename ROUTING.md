@@ -12,6 +12,7 @@ Goal: save Claude usage. Ethan starts jobs in Codex. Codex commands and does cod
 | Backup drafter / checker, and all cloud runs | Groq/OpenRouter free | `ask.py --role draft|check` (sections 1-5 below) |
 | Private store/ops text | Local Ollama qwen3:8b | Hermes #hoko-ops |
 | Phone remote | Hermes | Discord "Hermes HQ" |
+| Last cloud backup when every free model is capped (opt-in) | Poe (`router.py` provider `poe`) | Only with `POE_API_KEY` set. Spends points already in Ethan's Poe account, never buys any. Cheap models only, balance floor 100 points, 25 calls a day. Same "never send" list as §3. Off with `ROUTER_DISABLE_POE=1`. |
 
 On the PC use the Codex/Qwen route first and fall back to `ask.py` only if it fails. In cloud runs `ask.py` is the route.
 
