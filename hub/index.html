@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Command Center</title>
+<style>
+:root{color-scheme:dark light}body{font:16px system-ui;margin:0;padding:12px;max-width:760px;margin:auto}
+h1{font-size:20px;margin:4px 0 8px}.card{border:1px solid #8884;border-radius:10px;padding:10px;margin:10px 0}
+textarea,input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #8886;background:transparent;color:inherit}
+button{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;word-break:break-word;margin:4px 0}
+.row{display:flex;gap:6px}.row>*{flex:1}.ok{color:#2a9d4a}.bad{color:#d9534f}.mut{opacity:.7;font-size:14px}
+</style></head><body>
+<h1>AI Command Center</h1>
+<div class="card"><div class="mut">Token (from hub/.token on the PC, entered once per device)</div>
+<input id="tok" type="password" autocomplete="off" placeholder="paste token"><button id="save">Save + check</button><div id="health" class="mut"></div></div>
+<div class="card"><input id="proj" placeholder="project (e.g. hoko)" value="hoko">
+<div id="tasks"></div>
+<div class="row"><button id="add">+ task</button><button id="run">Run all at once</button></div>
+<div class="mut">write=Groq · code=Gemini · check=Gemini · local=Qwen on your GPU. No secrets, customer data or prices.</div></div>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);let T=localStorage.getItem('hubtok')||'';$('tok').value=T;
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Hub-Token':T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);return r.json()}
+function addTask(){const d=el('div','card');const s=el('select');['write','code','check','local'].forEach(l=>{const o=el('option','',l);o.value=l;s.append(o)});
+ const t=el('textarea');t.rows=3;t.placeholder='what should this model do?';d.append(s,t);$('tasks').append(d)}
+async function check(){try{const h=await api('/api/health');const k=Object.entries(h.keys_set).filter(([,v])=>v).map(([n])=>n.replace('_API_KEY','')).join(', ')||'none';
+ $('health').textContent='Connected. Keys set: '+k+' · Ollama '+(h.ollama_up?'up':'DOWN');$('health').className='ok'}catch(e){$('health').textContent='Not connected: '+e.message;$('health').className='bad'}}
+$('save').onclick=()=>{T=$('tok').value.trim();localStorage.setItem('hubtok',T);check()};$('add').onclick=addTask;addTask();if(T)check();
+function show(j){const o=$('out');o.replaceChildren();const c=el('div','card');c.append(el('b','',j.project+' · '+j.state+(j.summary?' · '+j.summary:'')));
+ j.results.forEach(r=>{const d=el('div','card');d.append(el('div',r.status==='PASS'?'ok':'bad',r.id+' ['+r.lane+'] '+r.status),el('div','mut',r.note));if(r.text)d.append(el('pre','',r.text));c.append(d)});o.append(c)}
+$('run').onclick=async()=>{const tasks=[...$('tasks').children].map(d=>({lane:d.querySelector('select').value,brief:d.querySelector('textarea').value})).filter(t=>t.brief.trim());
+ if(!tasks.length)return;$('run').disabled=true;try{const {id}=await api('/api/run',{project:$('proj').value,tasks});
+ for(;;){const j=await api('/api/job/'+id);show(j);if(j.state==='done')break;await new Promise(r=>setTimeout(r,2000))}}catch(e){$('out').textContent='Error: '+e.message}$('run').disabled=false};
+</script></body></html>
